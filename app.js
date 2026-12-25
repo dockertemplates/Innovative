@@ -536,6 +536,20 @@
   // loops written in groups of four: digits are scale degrees, '.' is a rest,
   // and percussion uses k (heartbeat thump), t (tick), s (brush) and m (ping).
   const MUSIC_TRACKS = {
+    wall: {
+      bpm: 84,
+      root: 82.41,
+      scale: [0, 1, 3, 5, 7, 8, 10],
+      bass: '0..0 .... 0..1 0...',
+      bassType: 'sawtooth', bassVol: 0.022, bassLen: 1.4, bassFilter: 300, bassQ: 2.5,
+      lead: '.... 4... .... 3.2.',
+      leadType: 'sine', leadVol: 0.026, leadLen: 2.8,
+      arp: '..2. .... ..4. ....',
+      arpType: 'triangle', arpVol: 0.012, arpLen: 1.0,
+      perc: 'k... ..t. k.k. ..t.',
+      percVol: 0.036,
+      pad: [0, 1], padType: 'sawtooth', padVol: 0.014, padFilter: 380
+    },
     sudoku: {
       bpm: 96,
       root: 130.81,
@@ -1073,7 +1087,7 @@
     }, Math.ceil((wait + 0.18) * 1000));
   }
 
-  function startPuzzleMusic(type) {
+  function startMusicTrack(type) {
     if (state.muted) return;
     const track = MUSIC_TRACKS[type];
     if (!track) return;
@@ -1102,6 +1116,25 @@
     musicSession = session;
     session.timer = window.setInterval(function () { pumpMusic(session); }, 60);
     pumpMusic(session);
+  }
+
+  function startPuzzleMusic(type) {
+    if (!MUSIC_TRACKS[type] || type === 'wall') return;
+    startMusicTrack(type);
+  }
+
+  function startWallMusic() {
+    startMusicTrack('wall');
+  }
+
+  function returnToWallMusic() {
+    if (state.muted) {
+      stopPuzzleMusic(0.22);
+      return;
+    }
+    if (musicSession && musicSession.type === 'wall') return;
+    stopPuzzleMusic(0.22);
+    startWallMusic();
   }
 
   /* ------------------------------------------------------------------------
@@ -1771,7 +1804,7 @@
     activeModal = null;
 
     if (info.name === 'puzzle') {
-      stopPuzzleMusic(0.22);
+      returnToWallMusic();
       currentBrick = null;
       pzBody.replaceChildren();
       pzStage.classList.remove('is-won');
@@ -2383,6 +2416,8 @@
       playSfx('good');
       if (activeModal && activeModal.name === 'puzzle' && currentBrick) {
         startPuzzleMusic(currentBrick.type);
+      } else {
+        startWallMusic();
       }
     }
   });
@@ -2498,8 +2533,10 @@
       stopPuzzleMusic(0.15);
     } else {
       tick();
-      if (activeModal && activeModal.name === 'puzzle' && currentBrick && !state.muted) {
+      if (activeModal && activeModal.name === 'puzzle' && currentBrick) {
         startPuzzleMusic(currentBrick.type);
+      } else {
+        startWallMusic();
       }
     }
   });
@@ -2549,7 +2586,25 @@
       startNewDay(todayKey());
     }
 
+    startWallMusic();
+    unlockAudioOnFirstGesture();
     window.setInterval(tick, 1000);
+  }
+
+  function unlockAudioOnFirstGesture() {
+    function unlock() {
+      document.removeEventListener('pointerdown', unlock, true);
+      document.removeEventListener('keydown', unlock, true);
+      if (state.muted) return;
+      getAudio();
+      if (activeModal && activeModal.name === 'puzzle' && currentBrick) {
+        startPuzzleMusic(currentBrick.type);
+      } else {
+        startWallMusic();
+      }
+    }
+    document.addEventListener('pointerdown', unlock, { capture: true, passive: true });
+    document.addEventListener('keydown', unlock, { capture: true });
   }
 
   init();
