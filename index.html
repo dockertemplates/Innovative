@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#17100d">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="description" content="Puzzle Walls is a daily brick-breaking puzzle game. Each wall hides seven different puzzles. Break three walls a day — twenty-one puzzles — and come back tomorrow for fresh walls.">
+  <title>Puzzle Walls — Daily Brick-Breaking Puzzles</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231d1512'/%3E%3Crect x='10' y='14' width='20' height='14' rx='3' fill='%23d86a3f'/%3E%3Crect x='34' y='14' width='20' height='14' rx='3' fill='%23c1572f'/%3E%3Crect x='16' y='32' width='32' height='14' rx='3' fill='%23d86a3f'/%3E%3Crect x='10' y='50' width='20' height='4' rx='2' fill='%23f5c15c'/%3E%3Crect x='34' y='50' width='20' height='4' rx='2' fill='%23f5c15c'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="ambient" aria-hidden="true">
+    <span class="ambient-glow glow-a"></span>
+    <span class="ambient-glow glow-b"></span>
+    <span class="ambient-grain"></span>
+  </div>
+
+  <div class="app" id="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48" role="presentation">
+            <rect x="4" y="7" width="18" height="10" rx="3" fill="#e1794c"/>
+            <rect x="26" y="7" width="18" height="10" rx="3" fill="#c65a33"/>
+            <rect x="4" y="21" width="10" height="10" rx="3" fill="#b64b27"/>
+            <rect x="18" y="21" width="26" height="10" rx="3" fill="#e1794c"/>
+            <rect x="4" y="35" width="18" height="6" rx="3" fill="#f5c15c"/>
+            <rect x="26" y="35" width="18" height="6" rx="3" fill="#f5c15c" opacity=".55"/>
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <p class="brand-kicker">Daily brick-breaking puzzles</p>
+          <h1>Puzzle <span>Walls</span></h1>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button class="icon-btn" id="soundBtn" type="button" aria-label="Mute sound" aria-pressed="false"></button>
+        <button class="icon-btn" id="helpBtn" type="button" aria-label="How to play"></button>
+      </div>
+    </header>
+
+    <main class="main">
+      <section class="daily-bar" id="dailyBar" aria-label="Daily progress"></section>
+      <section class="game-area" id="gameArea" aria-live="off"></section>
+      <section class="stats-row" id="statsRow" aria-label="Your stats"></section>
+    </main>
+
+    <footer class="footer">
+      <span class="footer-dot" aria-hidden="true"></span>
+      <span>Fresh walls in <strong class="js-countdown">--:--:--</strong></span>
+    </footer>
+  </div>
+
+  <!-- Puzzle modal -->
+  <div class="modal" id="puzzleModal" hidden>
+    <div class="modal-backdrop" data-close="puzzle"></div>
+    <section class="puzzle-sheet" id="puzzleSheet" role="dialog" aria-modal="true" aria-labelledby="pzTitle" tabindex="-1">
+      <header class="pz-head">
+        <div class="pz-head-main">
+          <span class="pz-icon" id="pzIcon" aria-hidden="true"></span>
+          <div class="pz-head-copy">
+            <p class="pz-kind" id="pzKind"></p>
+            <h2 id="pzTitle"></h2>
+          </div>
+        </div>
+        <button class="icon-btn pz-close" id="pzClose" type="button" aria-label="Back to wall"></button>
+      </header>
+      <p class="pz-instruction" id="pzInstruction"></p>
+      <div class="pz-stage" id="pzStage">
+        <div class="pz-body" id="pzBody"></div>
+        <div class="pz-success" id="pzSuccess" hidden>
+          <span class="pz-success-badge" id="pzSuccessBadge" aria-hidden="true"></span>
+          <p class="pz-success-kicker">Brick smashed</p>
+          <h3 id="pzSuccessTitle">Puzzle solved!</h3>
+          <p id="pzSuccessText">One down. The wall is feeling nervous.</p>
+        </div>
+      </div>
+      <footer class="pz-foot">
+        <button class="btn btn-ghost" id="pzReset" type="button"></button>
+        <button class="btn btn-primary" id="pzDone" type="button">Back to wall</button>
+      </footer>
+    </section>
+  </div>
+
+  <!-- How to play modal -->
+  <div class="modal" id="helpModal" hidden>
+    <div class="modal-backdrop" data-close="help"></div>
+    <section class="help-sheet" role="dialog" aria-modal="true" aria-labelledby="helpTitle" tabindex="-1">
+      <header class="help-head">
+        <div>
+          <p class="eyebrow">The rules</p>
+          <h2 id="helpTitle">How to play</h2>
+        </div>
+        <button class="icon-btn" id="helpClose" type="button" aria-label="Close how to play"></button>
+      </header>
+      <div class="help-body">
+        <ol class="help-steps">
+          <li><span class="step-num">1</span><p><strong>Tap a brick.</strong> Every brick in a wall hides a puzzle. You won't know which one until you crack it open.</p></li>
+          <li><span class="step-num">2</span><p><strong>Solve the puzzle.</strong> The brick shatters, leaving a gap. Close it halfway and it will be waiting for you when you come back.</p></li>
+          <li><span class="step-num">3</span><p><strong>Break the whole wall.</strong> Smash all seven bricks in a wall to bring it down.</p></li>
+          <li><span class="step-num">4</span><p><strong>Three walls a day.</strong> That's 21 puzzles — seven different kinds, one of each per wall. New walls arrive at midnight.</p></li>
+        </ol>
+        <h3 class="help-subtitle">The seven hidden puzzles</h3>
+        <ul class="help-types" id="helpTypes"></ul>
+        <p class="help-note">Everything saves on this device. There is no timer, so take your time — a wall broken is a wall well broken.</p>
+      </div>
+      <footer class="help-foot">
+        <button class="btn btn-primary btn-wide" id="helpDone" type="button">Let's smash some bricks</button>
+      </footer>
+    </section>
+  </div>
+
+  <!-- Wall complete celebration -->
+  <div class="modal modal-celebrate" id="wallComplete" hidden>
+    <div class="modal-backdrop" data-close="celebrate"></div>
+    <section class="celebrate-sheet" role="dialog" aria-modal="true" aria-labelledby="wcTitle" tabindex="-1">
+      <div class="celebrate-burst" aria-hidden="true">
+        <span class="burst-ring"></span>
+        <span class="burst-icon" id="wcIcon"></span>
+      </div>
+      <p class="eyebrow" id="wcEyebrow">Wall 1 broken</p>
+      <h2 id="wcTitle">Seven bricks, zero survivors.</h2>
+      <p class="celebrate-copy" id="wcText"></p>
+      <div class="celebrate-actions">
+        <button class="btn btn-primary btn-wide" id="wcPrimary" type="button">Take on the next wall</button>
+        <button class="btn btn-ghost btn-wide" id="wcSecondary" type="button">Stay on this wall</button>
+      </div>
+    </section>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="confetti-layer" id="confetti" aria-hidden="true"></div>
+  <div class="sr-only" id="srAnnounce" aria-live="polite"></div>
+
+  <script src="puzzles.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
