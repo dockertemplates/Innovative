@@ -899,9 +899,402 @@
     return { el: root, reset: reset, hint: hint };
   }
 
+  /* ---------- Full-sized Sudoku (6 × 6 daily, 9 × 9 bonus) ---------- */
+
+  function sudokuCountGrid(grid, cfg, limit) {
+    const size = cfg.size;
+    const boxRows = cfg.boxRows;
+    const boxCols = cfg.boxCols;
+    const boxesPerRow = size / boxCols;
+    const work = grid.map(function (row) { return row.slice(); });
+    const rowMask = new Array(size).fill(0);
+    const colMask = new Array(size).fill(0);
+    const boxMask = new Array(size).fill(0);
+
+    function boxAt(r, c) {
+      return Math.floor(r / boxRows) * boxesPerRow + Math.floor(c / boxCols);
+    }
+
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        const v = work[r][c];
+        if (!v) continue;
+        const bit = 1 << (v - 1);
+        rowMask[r] |= bit;
+        colMask[c] |= bit;
+        boxMask[boxAt(r, c)] |= bit;
+      }
+    }
+    const fullMask = (1 << size) - 1;
+    let count = 0;
+
+    function search() {
+      let bestR = -1;
+      let bestC = -1;
+      let bestBox = -1;
+      let bestAvail = 0;
+      let bestCount = size + 1;
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          if (work[r][c]) continue;
+          const bi = boxAt(r, c);
+          const avail = fullMask & ~(rowMask[r] | colMask[c] | boxMask[bi]);
+          const n = countBits(avail);
+          if (n === 0) return false;
+          if (n < bestCount) {
+            bestCount = n;
+            bestR = r;
+            bestC = c;
+            bestBox = bi;
+            bestAvail = avail;
+          }
+        }
+      }
+      if (bestR === -1) {
+        count++;
+        return count >= limit;
+      }
+      let bits = bestAvail;
+      while (bits) {
+        const bit = bits & -bits;
+        bits -= bit;
+        const v = 32 - Math.clz32(bit);
+        work[bestR][bestC] = v;
+        rowMask[bestR] |= bit;
+        colMask[bestC] |= bit;
+        boxMask[bestBox] |= bit;
+        if (search()) return true;
+        work[bestR][bestC] = 0;
+        rowMask[bestR] &= ~bit;
+        colMask[bestC] &= ~bit;
+        boxMask[bestBox] &= ~bit;
+      }
+      return false;
+    }
+
+    search();
+    return count;
+  }
+
+  function sudokuGenerateGrid(rng, cfg) {
+    const size = cfg.size;
+    const boxRows = cfg.boxRows;
+    const boxCols = cfg.boxCols;
+    const bands = size / boxRows;
+    const stacks = size / boxCols;
+    const digits = PW.shuffle(Array.from({ length: size }, function (_, i) { return i + 1; }), rng);
+    const base = [];
+
+    for (let r = 0; r < size; r++) {
+      const shift = (r % boxRows) * boxCols + Math.floor(r / boxRows);
+      const row = [];
+      for (let c = 0; c < size; c++) row.push(digits[(shift + c) % size]);
+      base.push(row);
+    }
+
+    const bandList = [];
+    for (let i = 0; i < bands; i++) bandList.push(i);
+    const bandOrder = PW.shuffle(bandList, rng);
+    const rowOrder = [];
+    bandOrder.forEach(function (band) {
+      const rowsInBand = [];
+      for (let i = 0; i < boxRows; i++) rowsInBand.push(band * boxRows + i);
+      const rows = PW.shuffle(rowsInBand, rng);
+      for (let i = 0; i < rows.length; i++) rowOrder.push(rows[i]);
+    });
+
+    const stackList = [];
+    for (let i = 0; i < stacks; i++) stackList.push(i);
+    const stackOrder = PW.shuffle(stackList, rng);
+    const colOrder = [];
+    stackOrder.forEach(function (stack) {
+      const colsInStack = [];
+      for (let i = 0; i < boxCols; i++) colsInStack.push(stack * boxCols + i);
+      const cols = PW.shuffle(colsInStack, rng);
+      for (let i = 0; i < cols.length; i++) colOrder.push(cols[i]);
+    });
+
+    const grid = rowOrder.map(function (r) {
+      return colOrder.map(function (c) { return base[r][c]; });
+    });
+    const puzzle = grid.map(function (row) { return row.slice(); });
+    const indices = [];
+    for (let i = 0; i < size * size; i++) indices.push(i);
+    const cells = PW.shuffle(indices, rng);
+    let givens = size * size;
+    const target = size === 6 ? 17 : 30;
+
+    for (let k = 0; k < cells.length; k++) {
+      if (givens <= target) break;
+      const idx = cells[k];
+      const r = Math.floor(idx / size);
+      const c = idx % size;
+      const saved = puzzle[r][c];
+      puzzle[r][c] = 0;
+      if (sudokuCountGrid(puzzle, cfg, 2) !== 1) {
+        puzzle[r][c] = saved;
+      } else {
+        givens--;
+      }
+    }
+
+    return { puzzle: puzzle, solution: grid };
+  }
+
+  function createSudokuGrid(seed, api, cfg) {
+    const rng = PW.rngFromSeed(seed);
+    const generated = sudokuGenerateGrid(rng, cfg);
+    const puzzle = generated.puzzle;
+    const solution = generated.solution;
+    const size = cfg.size;
+    const boxRows = cfg.boxRows;
+    const boxCols = cfg.boxCols;
+    const bands = size / boxRows;
+    const stacks = size / boxCols;
+
+    const root = makeRoot('sudoku-root sudoku-' + size);
+    let pad = '';
+    for (let d = 1; d <= size; d++) {
+      pad += '<button type="button" class="sd-key" data-digit="' + d + '">' + d + '</button>';
+    }
+    pad += '<button type="button" class="sd-key sd-erase" data-digit="0" aria-label="Erase selected tile">' + icon('erase') + '</button>';
+    root.innerHTML =
+      '<div class="sudoku-grid" role="group" aria-label="' + size + ' by ' + size + ' Sudoku grid"></div>' +
+      '<div class="pz-status" data-status></div>' +
+      '<div class="sd-pad" role="group" aria-label="Number pad">' + pad + '</div>';
+
+    const gridEl = root.querySelector('.sudoku-grid');
+    const statusEl = root.querySelector('[data-status]');
+    const cells = [];
+    for (let r = 0; r < size; r++) cells.push(new Array(size).fill(null));
+
+    for (let band = 0; band < bands; band++) {
+      for (let stack = 0; stack < stacks; stack++) {
+        const box = document.createElement('div');
+        box.className = 'sd-box';
+        for (let r = 0; r < boxRows; r++) {
+          for (let c = 0; c < boxCols; c++) {
+            const rr = band * boxRows + r;
+            const cc = stack * boxCols + c;
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'sd-cell';
+            b.dataset.r = String(rr);
+            b.dataset.c = String(cc);
+            if (puzzle[rr][cc]) {
+              b.classList.add('given');
+              b.textContent = String(puzzle[rr][cc]);
+              b.disabled = true;
+            }
+            cells[rr][cc] = b;
+            box.appendChild(b);
+          }
+        }
+        gridEl.appendChild(box);
+      }
+    }
+
+    let user = puzzle.map(function (row) { return row.slice(); });
+    let selected = null;
+    let hintCell = null;
+    let done = false;
+
+    function firstEmpty() {
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          if (!puzzle[r][c] && !user[r][c]) return { r: r, c: c };
+        }
+      }
+      return null;
+    }
+
+    function nextEmptyAfter(r, c) {
+      const start = r * size + c;
+      for (let k = 1; k < size * size; k++) {
+        const idx = (start + k) % (size * size);
+        const rr = Math.floor(idx / size);
+        const cc = idx % size;
+        if (!puzzle[rr][cc] && !user[rr][cc]) return { r: rr, c: cc };
+      }
+      return null;
+    }
+
+    function conflictMap() {
+      const bad = [];
+      for (let r = 0; r < size; r++) bad.push(new Array(size).fill(false));
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          const v = user[r][c];
+          if (!v) continue;
+          for (let cc = 0; cc < size; cc++) {
+            if (cc !== c && user[r][cc] === v) {
+              bad[r][c] = true;
+              bad[r][cc] = true;
+            }
+          }
+          for (let rr = 0; rr < size; rr++) {
+            if (rr !== r && user[rr][c] === v) {
+              bad[r][c] = true;
+              bad[rr][c] = true;
+            }
+          }
+          const br = Math.floor(r / boxRows) * boxRows;
+          const bc = Math.floor(c / boxCols) * boxCols;
+          for (let rr = br; rr < br + boxRows; rr++) {
+            for (let cc = bc; cc < bc + boxCols; cc++) {
+              if ((rr !== r || cc !== c) && user[rr][cc] === v) {
+                bad[r][c] = true;
+                bad[rr][cc] = true;
+              }
+            }
+          }
+        }
+      }
+      return bad;
+    }
+
+    function hasConflict(bad) {
+      return bad.some(function (row) { return row.some(Boolean); });
+    }
+
+    function render() {
+      const bad = conflictMap();
+      const anyBad = hasConflict(bad);
+      let remaining = 0;
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          const b = cells[r][c];
+          const given = !!puzzle[r][c];
+          const v = user[r][c];
+          if (!given) {
+            b.textContent = v ? String(v) : '';
+            b.disabled = done;
+            b.classList.toggle('selected', !done && !!selected && selected.r === r && selected.c === c);
+            b.classList.toggle('hinted', !!hintCell && hintCell.r === r && hintCell.c === c && v === solution[r][c]);
+            if (!v) remaining++;
+          }
+          b.classList.toggle('conflict', !!bad[r][c]);
+          b.classList.toggle('solved', done);
+          b.setAttribute('aria-label',
+            'Row ' + (r + 1) + ', column ' + (c + 1) + ', ' +
+            (given ? 'given ' + v : v ? 'your ' + v : 'empty')
+          );
+        }
+      }
+      if (!done) {
+        if (anyBad) setStatus(statusEl, 'Red numbers clash — try another digit.', 'bad');
+        else setStatus(statusEl, remaining === 1 ? 'One tile left.' : remaining + ' tiles left.', '');
+      }
+      return { bad: bad, anyBad: anyBad, remaining: remaining };
+    }
+
+    function completeIfSolved(state) {
+      if (done || !state || state.remaining !== 0 || state.anyBad) return false;
+      done = true;
+      selected = null;
+      render();
+      setStatus(statusEl, 'Solved! Every row, column and box checks out.', 'good');
+      cue(api, 'good');
+      declareWin(api);
+      return true;
+    }
+
+    function place(digit) {
+      if (done) return;
+      if (!selected) {
+        setStatus(statusEl, 'Tap an empty tile first.', '');
+        cue(api, 'fail');
+        return;
+      }
+      const r = selected.r;
+      const c = selected.c;
+      if (puzzle[r][c]) return;
+      if (digit === 0 && !user[r][c]) return;
+
+      user[r][c] = digit;
+      cue(api, digit === 0 ? 'erase' : 'tap');
+      if (digit !== 0) flashClass(cells[r][c], 'pop', 240);
+
+      const state = render();
+      if (completeIfSolved(state)) return;
+
+      if (digit !== 0 && state.remaining > 0 && !state.anyBad) {
+        const next = nextEmptyAfter(r, c);
+        if (next) {
+          selected = next;
+          render();
+        }
+      }
+    }
+
+    root.addEventListener('click', function (event) {
+      const key = event.target.closest('.sd-key');
+      if (key) {
+        place(Number(key.dataset.digit));
+        return;
+      }
+      const cell = event.target.closest('.sd-cell');
+      if (!cell || cell.classList.contains('given') || done) return;
+      selected = { r: Number(cell.dataset.r), c: Number(cell.dataset.c) };
+      cue(api, 'select');
+      render();
+    });
+
+    root.addEventListener('keydown', function (event) {
+      if (done) return;
+      const n = Number(event.key);
+      if (event.key.length === 1 && Number.isInteger(n) && n >= 1 && n <= size) {
+        place(n);
+        event.preventDefault();
+      } else if (event.key === 'Backspace' || event.key === 'Delete' || event.key === '0') {
+        place(0);
+        event.preventDefault();
+      }
+    });
+
+    function hint() {
+      if (done) return { ok: false, message: 'This grid is already solved.' };
+      let target = null;
+      for (let r = 0; r < size && !target; r++) {
+        for (let c = 0; c < size; c++) {
+          if (puzzle[r][c]) continue;
+          if (user[r][c] !== solution[r][c]) {
+            target = { r: r, c: c, value: solution[r][c] };
+            break;
+          }
+        }
+      }
+      if (!target) return { ok: false, message: 'Nothing left to reveal.' };
+
+      user[target.r][target.c] = target.value;
+      hintCell = { r: target.r, c: target.c };
+      selected = nextEmptyAfter(target.r, target.c) || { r: target.r, c: target.c };
+      const state = render();
+      flashClass(cells[target.r][target.c], 'pop', 240);
+      const where = 'Row ' + (target.r + 1) + ', column ' + (target.c + 1) + ' is ' + target.value + '.';
+      if (completeIfSolved(state)) {
+        return { ok: true, message: where + ' That fills the grid!' };
+      }
+      return { ok: true, message: where + ' Filled it in for you.' };
+    }
+
+    function reset() {
+      user = puzzle.map(function (row) { return row.slice(); });
+      selected = firstEmpty();
+      hintCell = null;
+      done = false;
+      render();
+    }
+
+    selected = firstEmpty();
+    render();
+
+    return { el: root, reset: reset, hint: hint };
+  }
+
   function createSudokuDispatch(seed, api, options) {
-    if (options && options.hard) return createSudokuSix(seed, api);
-    return createSudoku(seed, api);
+    if (options && options.hard) return createSudokuGrid(seed, api, { size: 9, boxRows: 3, boxCols: 3 });
+    return createSudokuGrid(seed, api, { size: 6, boxRows: 2, boxCols: 3 });
   }
 
   /* ========================================================================
@@ -918,6 +1311,18 @@
       const nc = c + LIGHT_DIRS[k][1];
       if (nr >= 0 && nr < side && nc >= 0 && nc < side) arr[nr * side + nc] = !arr[nr * side + nc];
     }
+  }
+
+  function affectedLights(idx, side) {
+    const r = Math.floor(idx / side);
+    const c = idx % side;
+    const out = [];
+    for (let k = 0; k < LIGHT_DIRS.length; k++) {
+      const nr = r + LIGHT_DIRS[k][0];
+      const nc = c + LIGHT_DIRS[k][1];
+      if (nr >= 0 && nr < side && nc >= 0 && nc < side) out.push(nr * side + nc);
+    }
+    return out;
   }
 
   function createLights(seed, api, options) {
@@ -953,7 +1358,11 @@
 
     const root = makeRoot('lights-root' + (hard ? ' hard' : ''));
     root.innerHTML =
-      '<div class="lights-grid" role="group" aria-label="' + (hard ? 'Sixteen' : 'Nine') + ' light switches"></div>' +
+      '<div class="lights-tip">' +
+        '<span class="lights-tip-plus" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>' +
+        '<span>Each tap flips the lamp you tap plus the ones directly above, below, left and right.</span>' +
+      '</div>' +
+      '<div class="lights-grid" role="group" aria-label="' + (hard ? 'Sixteen' : 'Nine') + ' lights"></div>' +
       '<div class="pz-status" data-status></div>';
 
     const gridEl = root.querySelector('.lights-grid');
@@ -970,28 +1379,43 @@
       gridEl.appendChild(b);
     }
 
+    function cellCoords(i) {
+      return 'row ' + (Math.floor(i / side) + 1) + ', column ' + ((i % side) + 1);
+    }
+
     function paint(justLit) {
       for (let i = 0; i < count; i++) {
         const on = lights[i];
         buttons[i].classList.toggle('on', on);
         buttons[i].classList.toggle('hint-glow', i === hinted);
         buttons[i].setAttribute('aria-pressed', on ? 'true' : 'false');
-        buttons[i].setAttribute('aria-label', 'Light ' + (i + 1) + ', ' + (on ? 'lit' : 'off'));
+        buttons[i].setAttribute('aria-label',
+          'Lamp at ' + cellCoords(i) + ', ' + (on ? 'lit' : 'off') +
+          '. Flips this lamp and its nearest neighbours.'
+        );
       }
       if (justLit !== undefined && lights[justLit]) flashClass(buttons[justLit], 'just-on', 280);
     }
 
     function updateOffStatus() {
       const out = lights.filter(function (v) { return !v; }).length;
-      setStatus(statusEl, out === 1 ? '1 light still out.' : out + ' lights still out.', '');
+      if (out === 0) return;
+      setStatus(statusEl, out === 1
+        ? '1 lamp still off — light them all.'
+        : out + ' lamps still off — light them all.', '');
     }
 
     function toggle(idx) {
       if (done) return;
       hinted = -1;
+      const flipped = affectedLights(idx, side);
       pressLight(lights, idx, side);
       cue(api, 'tap');
-      paint(idx);
+      paint();
+      for (let k = 0; k < flipped.length; k++) {
+        flashClass(buttons[flipped[k]], 'flipped', 280);
+        if (lights[flipped[k]]) flashClass(buttons[flipped[k]], 'just-on', 280);
+      }
       if (lights.every(Boolean)) {
         done = true;
         setStatus(statusEl, hard ? 'All sixteen lit — fuse restored!' : 'All nine lit — fuse restored!', 'good');
@@ -1005,7 +1429,7 @@
     function hint() {
       if (done) return { ok: false, message: 'The fuse box is already lit.' };
       const limit = 1 << count;
-      const goalText = hard ? 'all sixteen lit' : 'all nine lit';
+      const goalText = hard ? 'all sixteen lamps lit' : 'all nine lamps lit';
       for (let mask = 1; mask < limit; mask++) {
         const arr = lights.slice();
         for (let i = 0; i < count; i++) {
@@ -1016,7 +1440,7 @@
           if (mask & (1 << i)) {
             hinted = i;
             paint();
-            return { ok: true, message: 'Tap switch ' + (i + 1) + ' next — it is part of a route to ' + goalText + '.' };
+            return { ok: true, message: 'Tap the lamp at ' + cellCoords(i) + ' next — it flips the right group on the way to ' + goalText + '.' };
           }
         }
       }
@@ -1027,7 +1451,7 @@
       lights = initial.slice();
       hinted = -1;
       done = false;
-      buttons.forEach(function (b) { b.classList.remove('just-on'); });
+      buttons.forEach(function (b) { b.classList.remove('just-on', 'flipped'); });
       paint();
       updateOffStatus();
     }
@@ -2089,8 +2513,8 @@
 
   function createNonogram(seed, api, options) {
     const hard = !!(options && options.hard);
-    const n = hard ? 7 : 6;
     const rng = PW.rngFromSeed(seed);
+    const n = hard ? 8 : (rng() < 0.5 ? 7 : 6);
     const puzzle = nonoGenerate(rng, n);
     const solution = puzzle.grid;
     const rowClues = puzzle.rowClues;
@@ -3173,12 +3597,12 @@
   PW.PUZZLES = {
     sudoku: {
       title: 'Number Grid',
-      kind: 'Mini Sudoku',
+      kind: 'Sudoku',
       icon: 'sudoku',
       accent: '#f3b95f',
-      how: 'Fill a 4×4 grid so every row, column and 2×2 box holds 1–4.',
-      instruction: 'Fill the 4×4 grid so every row, column and 2×2 box contains 1–4. Tap a tile, then pick a number.',
-      hardInstruction: 'Bonus size: fill the 6×6 grid so every row, column and 2×3 box contains 1–6. Tap a tile, then pick a number.',
+      how: 'Fill a 6×6 grid so every row, column and 2×3 box holds 1–6.',
+      instruction: 'Fill the 6×6 grid so every row, column and 2×3 box contains 1–6. Tap a tile, then pick a number.',
+      hardInstruction: 'Bonus size: fill the 9×9 grid so every row, column and 3×3 box contains 1–9. Tap a tile, then pick a number.',
       create: createSudokuDispatch
     },
     lights: {
@@ -3186,9 +3610,9 @@
       kind: 'Lights Out',
       icon: 'bulb',
       accent: '#ffd166',
-      how: 'Flip switches to light all nine bulbs — every tap toggles its neighbours too.',
-      instruction: 'Tap a switch to flip it and its neighbours. Light up all nine bulbs.',
-      hardInstruction: 'Bonus size: a 4×4 fuse box. Tap a switch to flip it and its neighbours, and light up all sixteen bulbs.',
+      how: 'Tap a lamp to flip it and the four lamps touching it — light them all.',
+      instruction: 'Every tap flips the lamp you tap plus the lamps directly above, below, left and right. Light all nine lamps.',
+      hardInstruction: 'Bonus size: a 4×4 fuse box with sixteen lamps. Every tap flips the lamp you tap plus the four touching it. Light them all.',
       create: createLights
     },
     code: {
@@ -3217,8 +3641,8 @@
       icon: 'nonogram',
       accent: '#58dcc2',
       how: 'Read the row and column clues to fill in the hidden pixel picture.',
-      instruction: 'Each number says how many filled cells run in a row or column, in order, with at least one gap between runs. Use Fill to paint cells and Mark × to rule out empty cells. Fill every cell of the picture.',
-      hardInstruction: 'Bonus size: a 7×7 nonogram. Read the row and column clues, paint cells with Fill and rule out gaps with Mark ×, until the hidden picture is complete.',
+      instruction: 'Each number says how many filled cells run in a row or column, in order, with at least one gap between runs. Use Fill to paint cells and Mark × to rule out empty cells until the picture is complete.',
+      hardInstruction: 'Bonus size: an 8×8 nonogram. Read the row and column clues, paint cells with Fill and rule out gaps with Mark ×, until the hidden picture is complete.',
       create: createNonogram
     },
     slide: {

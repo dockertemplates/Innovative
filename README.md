@@ -19,11 +19,11 @@ Open `index.html` in a browser, or press **Run** in FreeMilk. There is no build 
 
 | Brick | Puzzle | What you do |
 | --- | --- | --- |
-| Number Grid | Mini Sudoku | Fill a 4×4 grid so every row, column and 2×2 box holds 1–4. |
-| Fuse Box | Lights Out | Flip switches to light all nine bulbs; each tap flips its neighbours too. |
+| Number Grid | Sudoku | Fill a 6×6 grid so every row, column and 2×3 box holds 1–6. |
+| Fuse Box | Lights Out | Tap a lamp to flip it and the four lamps touching it; light all nine. |
 | Crack the Code | Codebreaker | Deduce a secret 3-digit code from exact and misplaced clues. |
 | Minefield | Minesweeper | Read the numbers and clear all 13 safe tiles with three hearts. |
-| Pixel Logic | Nonogram | Use the row and column clues to fill in the hidden 6×6 pixel picture. |
+| Pixel Logic | Nonogram | Use the row and column clues to fill in a hidden pixel picture (6×6 or 7×7). |
 | Slide Shift | 8-Puzzle | Slide the numbered tiles back into order, 1 to 8. |
 | Live Wire | Pipe Puzzle | Rotate pipes to carry power from the power cell to the bulb cell. |
 
@@ -33,11 +33,11 @@ The weekly bonus bar shows how many daily walls have been broken this week (out 
 
 | Puzzle | Bonus setting |
 | --- | --- |
-| Number Grid | 6×6 Sudoku with 2×3 boxes and digits 1–6 |
-| Fuse Box | 4×4 Lights Out with 16 bulbs |
+| Number Grid | 9×9 Sudoku with 3×3 boxes and digits 1–9 |
+| Fuse Box | 4×4 Lights Out with 16 lamps |
 | Crack the Code | 4-digit code, no repeats |
 | Minefield | 5×5 board with 5 mines |
-| Pixel Logic | 7×7 nonogram with a hidden picture |
+| Pixel Logic | 8×8 nonogram with a hidden picture |
 | Slide Shift | 4×4 fifteen puzzle |
 | Live Wire | 5×5 pipe grid with a longer route |
 
