@@ -26,6 +26,7 @@
     soundOff: '<path d="M4 9.5v5h3.5L12 18V6L7.5 9.5H4Z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>',
     help: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.2a2.5 2.5 0 1 1 3.6 2.3c-.8.4-1.2 1-1.2 1.8"/><circle cx="12" cy="16.9" r="0.9" fill="currentColor" stroke="none"/>',
     wall: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9.3h18M3 14.6h18M9 4v5.3M15 4v5.3M6 9.3v5.3M12 9.3v5.3M18 9.3v5.3M9 14.6V20M15 14.6V20"/>',
+    chest: '<rect x="3.5" y="10" width="17" height="10" rx="2"/><path d="M4 10a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3M3.5 13h17"/><rect x="10.3" y="11.2" width="3.4" height="3.4" rx="0.8"/>',
     reset: '<path d="M3.5 12a8.5 8.5 0 1 0 2.8-6.3"/><path d="M3.5 4.2v5h5"/>',
     check: '<path d="M4.5 12.6l4.8 4.8L19.5 7"/>',
     arrowRight: '<path d="M4.5 12h15M13.5 6l6 6-6 6"/>',
@@ -501,58 +502,461 @@
     return { el: root, reset: reset, hint: hint };
   }
 
+  /* ---------- Bonus Number Grid: 6 × 6 Mini Sudoku ---------- */
+
+  function countBits(mask) {
+    let c = 0;
+    while (mask) {
+      c += mask & 1;
+      mask >>>= 1;
+    }
+    return c;
+  }
+
+  function sudokuCountSix(grid, limit) {
+    const size = 6;
+    const boxRows = 2;
+    const boxCols = 3;
+    const boxesPerRow = size / boxCols;
+    const work = grid.map(function (row) { return row.slice(); });
+    const rowMask = new Array(size).fill(0);
+    const colMask = new Array(size).fill(0);
+    const boxMask = new Array(size).fill(0);
+
+    function boxAt(r, c) {
+      return Math.floor(r / boxRows) * boxesPerRow + Math.floor(c / boxCols);
+    }
+
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        const v = work[r][c];
+        if (!v) continue;
+        const bit = 1 << (v - 1);
+        rowMask[r] |= bit;
+        colMask[c] |= bit;
+        boxMask[boxAt(r, c)] |= bit;
+      }
+    }
+    const fullMask = (1 << size) - 1;
+    let count = 0;
+
+    function search() {
+      let bestR = -1;
+      let bestC = -1;
+      let bestBox = -1;
+      let bestAvail = 0;
+      let bestCount = size + 1;
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          if (work[r][c]) continue;
+          const bi = boxAt(r, c);
+          const avail = fullMask & ~(rowMask[r] | colMask[c] | boxMask[bi]);
+          const n = countBits(avail);
+          if (n === 0) return false;
+          if (n < bestCount) {
+            bestCount = n;
+            bestR = r;
+            bestC = c;
+            bestBox = bi;
+            bestAvail = avail;
+          }
+        }
+      }
+      if (bestR === -1) {
+        count++;
+        return count >= limit;
+      }
+      let bits = bestAvail;
+      while (bits) {
+        const bit = bits & -bits;
+        bits -= bit;
+        const v = 32 - Math.clz32(bit);
+        work[bestR][bestC] = v;
+        rowMask[bestR] |= bit;
+        colMask[bestC] |= bit;
+        boxMask[bestBox] |= bit;
+        if (search()) return true;
+        work[bestR][bestC] = 0;
+        rowMask[bestR] &= ~bit;
+        colMask[bestC] &= ~bit;
+        boxMask[bestBox] &= ~bit;
+      }
+      return false;
+    }
+
+    search();
+    return count;
+  }
+
+  function sudokuGenerateSix(rng) {
+    const size = 6;
+    const boxRows = 2;
+    const boxCols = 3;
+    const bands = size / boxRows;
+    const stacks = size / boxCols;
+    const digits = PW.shuffle([1, 2, 3, 4, 5, 6], rng);
+    const base = [];
+
+    for (let r = 0; r < size; r++) {
+      const shift = (r % boxRows) * boxCols + Math.floor(r / boxRows);
+      const row = [];
+      for (let c = 0; c < size; c++) row.push(digits[(shift + c) % size]);
+      base.push(row);
+    }
+
+    const bandOrder = PW.shuffle([0, 1, 2], rng);
+    const rowOrder = [];
+    bandOrder.forEach(function (band) {
+      const rows = PW.shuffle([band * boxRows, band * boxRows + 1], rng);
+      rowOrder.push(rows[0], rows[1]);
+    });
+    const stackOrder = PW.shuffle([0, 1], rng);
+    const colOrder = [];
+    stackOrder.forEach(function (stack) {
+      const cols = PW.shuffle([stack * boxCols, stack * boxCols + 1, stack * boxCols + 2], rng);
+      colOrder.push(cols[0], cols[1], cols[2]);
+    });
+
+    const grid = rowOrder.map(function (r) {
+      return colOrder.map(function (c) { return base[r][c]; });
+    });
+    const puzzle = grid.map(function (row) { return row.slice(); });
+    const indices = [];
+    for (let i = 0; i < 36; i++) indices.push(i);
+    const cells = PW.shuffle(indices, rng);
+    let givens = 36;
+    const target = 17;
+
+    for (let k = 0; k < cells.length; k++) {
+      if (givens <= target) break;
+      const idx = cells[k];
+      const r = Math.floor(idx / size);
+      const c = idx % size;
+      const saved = puzzle[r][c];
+      puzzle[r][c] = 0;
+      if (sudokuCountSix(puzzle, 2) !== 1) {
+        puzzle[r][c] = saved;
+      } else {
+        givens--;
+      }
+    }
+
+    return { puzzle: puzzle, solution: grid };
+  }
+
+  function createSudokuSix(seed, api) {
+    const rng = PW.rngFromSeed(seed);
+    const generated = sudokuGenerateSix(rng);
+    const puzzle = generated.puzzle;
+    const solution = generated.solution;
+    const size = 6;
+    const boxRows = 2;
+    const boxCols = 3;
+    const bands = size / boxRows;
+    const stacks = size / boxCols;
+
+    const root = makeRoot('sudoku-root hard');
+    let pad = '';
+    for (let d = 1; d <= size; d++) {
+      pad += '<button type="button" class="sd-key" data-digit="' + d + '">' + d + '</button>';
+    }
+    pad += '<button type="button" class="sd-key sd-erase" data-digit="0" aria-label="Erase selected tile">' + icon('erase') + '</button>';
+    root.innerHTML =
+      '<div class="sudoku-grid" role="group" aria-label="Six by six Sudoku grid"></div>' +
+      '<div class="pz-status" data-status></div>' +
+      '<div class="sd-pad" role="group" aria-label="Number pad">' + pad + '</div>';
+
+    const gridEl = root.querySelector('.sudoku-grid');
+    const statusEl = root.querySelector('[data-status]');
+    const cells = [];
+    for (let r = 0; r < size; r++) cells.push(new Array(size).fill(null));
+
+    for (let band = 0; band < bands; band++) {
+      for (let stack = 0; stack < stacks; stack++) {
+        const box = document.createElement('div');
+        box.className = 'sd-box';
+        for (let r = 0; r < boxRows; r++) {
+          for (let c = 0; c < boxCols; c++) {
+            const rr = band * boxRows + r;
+            const cc = stack * boxCols + c;
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'sd-cell';
+            b.dataset.r = String(rr);
+            b.dataset.c = String(cc);
+            if (puzzle[rr][cc]) {
+              b.classList.add('given');
+              b.textContent = String(puzzle[rr][cc]);
+              b.disabled = true;
+            }
+            cells[rr][cc] = b;
+            box.appendChild(b);
+          }
+        }
+        gridEl.appendChild(box);
+      }
+    }
+
+    let user = puzzle.map(function (row) { return row.slice(); });
+    let selected = null;
+    let hintCell = null;
+    let done = false;
+
+    function firstEmpty() {
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          if (!puzzle[r][c] && !user[r][c]) return { r: r, c: c };
+        }
+      }
+      return null;
+    }
+
+    function nextEmptyAfter(r, c) {
+      const start = r * size + c;
+      for (let k = 1; k < size * size; k++) {
+        const idx = (start + k) % (size * size);
+        const rr = Math.floor(idx / size);
+        const cc = idx % size;
+        if (!puzzle[rr][cc] && !user[rr][cc]) return { r: rr, c: cc };
+      }
+      return null;
+    }
+
+    function conflictMap() {
+      const bad = [];
+      for (let r = 0; r < size; r++) bad.push(new Array(size).fill(false));
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          const v = user[r][c];
+          if (!v) continue;
+          for (let cc = 0; cc < size; cc++) {
+            if (cc !== c && user[r][cc] === v) {
+              bad[r][c] = true;
+              bad[r][cc] = true;
+            }
+          }
+          for (let rr = 0; rr < size; rr++) {
+            if (rr !== r && user[rr][c] === v) {
+              bad[r][c] = true;
+              bad[rr][c] = true;
+            }
+          }
+          const br = Math.floor(r / boxRows) * boxRows;
+          const bc = Math.floor(c / boxCols) * boxCols;
+          for (let rr = br; rr < br + boxRows; rr++) {
+            for (let cc = bc; cc < bc + boxCols; cc++) {
+              if ((rr !== r || cc !== c) && user[rr][cc] === v) {
+                bad[r][c] = true;
+                bad[rr][cc] = true;
+              }
+            }
+          }
+        }
+      }
+      return bad;
+    }
+
+    function hasConflict(bad) {
+      return bad.some(function (row) { return row.some(Boolean); });
+    }
+
+    function render() {
+      const bad = conflictMap();
+      const anyBad = hasConflict(bad);
+      let remaining = 0;
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          const b = cells[r][c];
+          const given = !!puzzle[r][c];
+          const v = user[r][c];
+          if (!given) {
+            b.textContent = v ? String(v) : '';
+            b.disabled = done;
+            b.classList.toggle('selected', !done && !!selected && selected.r === r && selected.c === c);
+            b.classList.toggle('hinted', !!hintCell && hintCell.r === r && hintCell.c === c && v === solution[r][c]);
+            if (!v) remaining++;
+          }
+          b.classList.toggle('conflict', !!bad[r][c]);
+          b.classList.toggle('solved', done);
+          b.setAttribute('aria-label',
+            'Row ' + (r + 1) + ', column ' + (c + 1) + ', ' +
+            (given ? 'given ' + v : v ? 'your ' + v : 'empty')
+          );
+        }
+      }
+      if (!done) {
+        if (anyBad) setStatus(statusEl, 'Red numbers clash — try another digit.', 'bad');
+        else setStatus(statusEl, remaining === 1 ? 'One tile left.' : remaining + ' tiles left.', '');
+      }
+      return { bad: bad, anyBad: anyBad, remaining: remaining };
+    }
+
+    function completeIfSolved(state) {
+      if (done || !state || state.remaining !== 0 || state.anyBad) return false;
+      done = true;
+      selected = null;
+      render();
+      setStatus(statusEl, 'Solved! Every row, column and box checks out.', 'good');
+      cue(api, 'good');
+      declareWin(api);
+      return true;
+    }
+
+    function place(digit) {
+      if (done) return;
+      if (!selected) {
+        setStatus(statusEl, 'Tap an empty tile first.', '');
+        cue(api, 'fail');
+        return;
+      }
+      const r = selected.r;
+      const c = selected.c;
+      if (puzzle[r][c]) return;
+      if (digit === 0 && !user[r][c]) return;
+
+      user[r][c] = digit;
+      cue(api, digit === 0 ? 'erase' : 'tap');
+      if (digit !== 0) flashClass(cells[r][c], 'pop', 240);
+
+      const state = render();
+      if (completeIfSolved(state)) return;
+
+      if (digit !== 0 && state.remaining > 0 && !state.anyBad) {
+        const next = nextEmptyAfter(r, c);
+        if (next) {
+          selected = next;
+          render();
+        }
+      }
+    }
+
+    root.addEventListener('click', function (event) {
+      const key = event.target.closest('.sd-key');
+      if (key) {
+        place(Number(key.dataset.digit));
+        return;
+      }
+      const cell = event.target.closest('.sd-cell');
+      if (!cell || cell.classList.contains('given') || done) return;
+      selected = { r: Number(cell.dataset.r), c: Number(cell.dataset.c) };
+      cue(api, 'select');
+      render();
+    });
+
+    root.addEventListener('keydown', function (event) {
+      if (done) return;
+      const n = Number(event.key);
+      if (event.key.length === 1 && Number.isInteger(n) && n >= 1 && n <= size) {
+        place(n);
+        event.preventDefault();
+      } else if (event.key === 'Backspace' || event.key === 'Delete' || event.key === '0') {
+        place(0);
+        event.preventDefault();
+      }
+    });
+
+    function hint() {
+      if (done) return { ok: false, message: 'This grid is already solved.' };
+      let target = null;
+      for (let r = 0; r < size && !target; r++) {
+        for (let c = 0; c < size; c++) {
+          if (puzzle[r][c]) continue;
+          if (user[r][c] !== solution[r][c]) {
+            target = { r: r, c: c, value: solution[r][c] };
+            break;
+          }
+        }
+      }
+      if (!target) return { ok: false, message: 'Nothing left to reveal.' };
+
+      user[target.r][target.c] = target.value;
+      hintCell = { r: target.r, c: target.c };
+      selected = nextEmptyAfter(target.r, target.c) || { r: target.r, c: target.c };
+      const state = render();
+      flashClass(cells[target.r][target.c], 'pop', 240);
+      const where = 'Row ' + (target.r + 1) + ', column ' + (target.c + 1) + ' is ' + target.value + '.';
+      if (completeIfSolved(state)) {
+        return { ok: true, message: where + ' That fills the grid!' };
+      }
+      return { ok: true, message: where + ' Filled it in for you.' };
+    }
+
+    function reset() {
+      user = puzzle.map(function (row) { return row.slice(); });
+      selected = firstEmpty();
+      hintCell = null;
+      done = false;
+      render();
+    }
+
+    selected = firstEmpty();
+    render();
+
+    return { el: root, reset: reset, hint: hint };
+  }
+
+  function createSudokuDispatch(seed, api, options) {
+    if (options && options.hard) return createSudokuSix(seed, api);
+    return createSudoku(seed, api);
+  }
+
   /* ========================================================================
      2. Lights Out — "Fuse Box"
      ======================================================================== */
 
   const LIGHT_DIRS = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]];
 
-  function pressLight(arr, idx) {
-    const r = Math.floor(idx / 3);
-    const c = idx % 3;
+  function pressLight(arr, idx, side) {
+    const r = Math.floor(idx / side);
+    const c = idx % side;
     for (let k = 0; k < LIGHT_DIRS.length; k++) {
       const nr = r + LIGHT_DIRS[k][0];
       const nc = c + LIGHT_DIRS[k][1];
-      if (nr >= 0 && nr < 3 && nc >= 0 && nc < 3) arr[nr * 3 + nc] = !arr[nr * 3 + nc];
+      if (nr >= 0 && nr < side && nc >= 0 && nc < side) arr[nr * side + nc] = !arr[nr * side + nc];
     }
   }
 
-  function createLights(seed, api) {
+  function createLights(seed, api, options) {
+    const hard = !!(options && options.hard);
+    const side = hard ? 4 : 3;
+    const count = side * side;
     const rng = PW.rngFromSeed(seed);
-    const initial = [true, true, true, true, true, true, true, true, true];
+    const initial = new Array(count).fill(true);
 
-    const pressCount = 2 + PW.randInt(rng, 3);
+    const pressCount = hard ? 5 + PW.randInt(rng, 3) : 2 + PW.randInt(rng, 3);
     let last = -1;
     for (let i = 0; i < pressCount; i++) {
       let idx;
       do {
-        idx = PW.randInt(rng, 9);
+        idx = PW.randInt(rng, count);
       } while (idx === last);
       last = idx;
-      pressLight(initial, idx);
+      pressLight(initial, idx, side);
     }
 
+    const minLit = hard ? 4 : 2;
+    const maxLit = hard ? 11 : 6;
     for (let guard = 0; guard < 30; guard++) {
       const lit = initial.filter(Boolean).length;
-      if (lit >= 2 && lit <= 6) break;
-      pressLight(initial, PW.randInt(rng, 9));
+      if (lit >= minLit && lit <= maxLit) break;
+      pressLight(initial, PW.randInt(rng, count), side);
     }
-    if (initial.every(Boolean)) pressLight(initial, 4);
+    if (initial.every(Boolean)) pressLight(initial, Math.floor(count / 2), side);
 
     let lights = initial.slice();
     let hinted = -1;
     let done = false;
 
-    const root = makeRoot('lights-root');
+    const root = makeRoot('lights-root' + (hard ? ' hard' : ''));
     root.innerHTML =
-      '<div class="lights-grid" role="group" aria-label="Nine light switches"></div>' +
+      '<div class="lights-grid" role="group" aria-label="' + (hard ? 'Sixteen' : 'Nine') + ' light switches"></div>' +
       '<div class="pz-status" data-status></div>';
 
     const gridEl = root.querySelector('.lights-grid');
     const statusEl = root.querySelector('[data-status]');
     const buttons = [];
 
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < count; i++) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'light';
@@ -563,7 +967,7 @@
     }
 
     function paint(justLit) {
-      for (let i = 0; i < 9; i++) {
+      for (let i = 0; i < count; i++) {
         const on = lights[i];
         buttons[i].classList.toggle('on', on);
         buttons[i].classList.toggle('hint-glow', i === hinted);
@@ -581,12 +985,12 @@
     function toggle(idx) {
       if (done) return;
       hinted = -1;
-      pressLight(lights, idx);
+      pressLight(lights, idx, side);
       cue(api, 'tap');
       paint(idx);
       if (lights.every(Boolean)) {
         done = true;
-        setStatus(statusEl, 'All nine lit — fuse restored!', 'good');
+        setStatus(statusEl, hard ? 'All sixteen lit — fuse restored!' : 'All nine lit — fuse restored!', 'good');
         cue(api, 'good');
         declareWin(api);
       } else {
@@ -596,17 +1000,19 @@
 
     function hint() {
       if (done) return { ok: false, message: 'The fuse box is already lit.' };
-      for (let mask = 1; mask < 512; mask++) {
+      const limit = 1 << count;
+      const goalText = hard ? 'all sixteen lit' : 'all nine lit';
+      for (let mask = 1; mask < limit; mask++) {
         const arr = lights.slice();
-        for (let i = 0; i < 9; i++) {
-          if (mask & (1 << i)) pressLight(arr, i);
+        for (let i = 0; i < count; i++) {
+          if (mask & (1 << i)) pressLight(arr, i, side);
         }
         if (!arr.every(Boolean)) continue;
-        for (let i = 0; i < 9; i++) {
+        for (let i = 0; i < count; i++) {
           if (mask & (1 << i)) {
             hinted = i;
             paint();
-            return { ok: true, message: 'Tap switch ' + (i + 1) + ' next — it is part of a route to all nine lit.' };
+            return { ok: true, message: 'Tap switch ' + (i + 1) + ' next — it is part of a route to ' + goalText + '.' };
           }
         }
       }
@@ -636,7 +1042,8 @@
     let exact = 0;
     const s = secret.slice();
     const g = guess.slice();
-    for (let i = 0; i < 3; i++) {
+    const len = g.length;
+    for (let i = 0; i < len; i++) {
       if (g[i] === s[i]) {
         exact++;
         g[i] = 0;
@@ -644,7 +1051,7 @@
       }
     }
     let misplaced = 0;
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < len; i++) {
       if (g[i] === 0) continue;
       const j = s.indexOf(g[i]);
       if (j !== -1) {
@@ -655,9 +1062,11 @@
     return { exact: exact, misplaced: misplaced };
   }
 
-  function createCode(seed, api) {
+  function createCode(seed, api, options) {
+    const hard = !!(options && options.hard);
+    const LENGTH = hard ? 4 : 3;
     const rng = PW.rngFromSeed(seed);
-    const secret = PW.shuffle([1, 2, 3, 4, 5, 6], rng).slice(0, 3);
+    const secret = PW.shuffle([1, 2, 3, 4, 5, 6], rng).slice(0, LENGTH);
     const MAX_TRIES = 8;
 
     let current = [];
@@ -666,10 +1075,12 @@
     const ruledOut = new Set();
     let done = false;
 
-    const root = makeRoot('code-root');
+    const root = makeRoot('code-root' + (hard ? ' hard' : ''));
+    let slotMarkup = '';
+    for (let i = 0; i < LENGTH; i++) slotMarkup += '<div class="code-slot"></div>';
     root.innerHTML =
-      '<div class="code-slots" aria-label="Your three-digit guess">' +
-        '<div class="code-slot"></div><div class="code-slot"></div><div class="code-slot"></div>' +
+      '<div class="code-slots" aria-label="Your ' + (hard ? 'four' : 'three') + '-digit guess">' +
+        slotMarkup +
       '</div>' +
       '<div class="pz-status" data-status></div>' +
       '<div class="code-pad" role="group" aria-label="Number keys 1 to 6">' +
@@ -710,21 +1121,21 @@
         key.setAttribute('aria-label', isOut ? 'Digit ' + d + ', not in the code' : 'Digit ' + d);
       });
       delBtn.disabled = blocked || current.length === 0;
-      checkBtn.disabled = blocked || current.length !== 3;
+      checkBtn.disabled = blocked || current.length !== LENGTH;
     }
 
     function renderHistory() {
       historyEl.innerHTML = history.map(function (row) {
         const exact = row.exact;
         const misplaced = row.misplaced;
-        const rest = 3 - exact - misplaced;
+        const rest = LENGTH - exact - misplaced;
         const pips =
           '<i class="pip exact"></i>'.repeat(exact) +
           '<i class="pip misplaced"></i>'.repeat(misplaced) +
           '<i class="pip"></i>'.repeat(rest);
-        const text = exact === 3 ? 'Cracked!' : exact + ' exact · ' + misplaced + ' misplaced';
+        const text = exact === LENGTH ? 'Cracked!' : exact + ' exact · ' + misplaced + ' misplaced';
         return (
-          '<div class="code-row' + (exact === 3 ? ' win' : '') + '">' +
+          '<div class="code-row' + (exact === LENGTH ? ' win' : '') + '">' +
             '<div class="code-guess">' +
               row.guess.map(function (d) { return '<span class="code-chip">' + d + '</span>'; }).join('') +
             '</div>' +
@@ -742,7 +1153,7 @@
       if (triesLeft <= 0) {
         setStatus(statusEl, 'Out of tries — the code was ' + secret.join(' · ') + '. Restart to try again.', 'bad');
       } else {
-        setStatus(statusEl, triesLeft + (triesLeft === 1 ? ' try' : ' tries') + ' left · 3 digits, no repeats.', '');
+        setStatus(statusEl, triesLeft + (triesLeft === 1 ? ' try' : ' tries') + ' left · ' + LENGTH + ' digits, no repeats.', '');
       }
     }
 
@@ -755,7 +1166,7 @@
     function addDigit(d) {
       if (done || triesLeft <= 0) return;
       if (ruledOut.has(d)) return;
-      if (current.length >= 3 || current.indexOf(d) !== -1) return;
+      if (current.length >= LENGTH || current.indexOf(d) !== -1) return;
       current.push(d);
       cue(api, 'tap');
       renderSlots();
@@ -772,17 +1183,17 @@
     }
 
     function checkCode() {
-      if (done || triesLeft <= 0 || current.length !== 3) return;
+      if (done || triesLeft <= 0 || current.length !== LENGTH) return;
       const guess = current.slice();
       const result = scoreCode(guess, secret);
       history.unshift({ guess: guess, exact: result.exact, misplaced: result.misplaced });
       triesLeft--;
       current = [];
 
-      if (result.exact === 3) {
+      if (result.exact === LENGTH) {
         done = true;
         refresh();
-        setStatus(statusEl, 'Code cracked! Three exact matches.', 'good');
+        setStatus(statusEl, 'Code cracked! Every digit is in the right place.', 'good');
         cue(api, 'good');
         declareWin(api);
         return;
@@ -809,7 +1220,7 @@
         event.preventDefault();
       } else if (event.key === 'Enter') {
         if (event.target && event.target.closest && event.target.closest('button')) return;
-        if (current.length === 3) {
+        if (current.length === LENGTH) {
           checkCode();
           event.preventDefault();
         }
@@ -859,24 +1270,26 @@
      4. Minesweeper — "Minefield"
      ======================================================================== */
 
-  function createMines(seed, api) {
-    const rng = PW.rngFromSeed(seed);
-    const TOTAL = 16;
-    const MINE_COUNT = 3;
+  function createMines(seed, api, options) {
+    const hard = !!(options && options.hard);
+    const SIDE = hard ? 5 : 4;
+    const TOTAL = SIDE * SIDE;
+    const MINE_COUNT = hard ? 5 : 3;
     const HEARTS = 3;
     const SAFE = TOTAL - MINE_COUNT;
+    const rng = PW.rngFromSeed(seed);
 
     const neighbours = [];
     for (let i = 0; i < TOTAL; i++) {
-      const r = i >> 2;
-      const c = i & 3;
+      const r = Math.floor(i / SIDE);
+      const c = i % SIDE;
       const list = [];
       for (let dr = -1; dr <= 1; dr++) {
         for (let dc = -1; dc <= 1; dc++) {
           if (dr === 0 && dc === 0) continue;
           const nr = r + dr;
           const nc = c + dc;
-          if (nr >= 0 && nr < 4 && nc >= 0 && nc < 4) list.push(nr * 4 + nc);
+          if (nr >= 0 && nr < SIDE && nc >= 0 && nc < SIDE) list.push(nr * SIDE + nc);
         }
       }
       neighbours.push(list);
@@ -891,13 +1304,13 @@
     let locked = false;
     let resetTimer = null;
 
-    const root = makeRoot('mines-root');
+    const root = makeRoot('mines-root' + (hard ? ' hard' : ''));
     root.innerHTML =
       '<div class="mines-top">' +
         '<div class="hearts" aria-label="3 hearts left"></div>' +
         '<span class="mines-left">' + MINE_COUNT + ' mines · ' + SAFE + ' safe</span>' +
       '</div>' +
-      '<div class="mines-grid" role="group" aria-label="4 by 4 minefield"></div>' +
+      '<div class="mines-grid" role="group" aria-label="' + SIDE + ' by ' + SIDE + ' minefield"></div>' +
       '<div class="pz-status" data-status></div>';
 
     const heartsEl = root.querySelector('.hearts');
@@ -923,7 +1336,7 @@
     }
 
     function rowCol(i) {
-      return 'Row ' + ((i >> 2) + 1) + ', column ' + ((i & 3) + 1);
+      return 'Row ' + (Math.floor(i / SIDE) + 1) + ', column ' + ((i % SIDE) + 1);
     }
 
     function adjacentMines(i) {
@@ -1080,7 +1493,7 @@
 
       let idx = -1;
       if (!mines) {
-        idx = 5;
+        idx = hard ? Math.floor(TOTAL / 2) : 5;
         placeMines(idx);
       } else {
         let bestScore = -1;
@@ -1164,10 +1577,11 @@
     return pairs;
   }
 
-  function createDomino(seed, api) {
+  function createDomino(seed, api, options) {
+    const hard = !!(options && options.hard);
     const rng = PW.rngFromSeed(seed);
     const tiling = dominoTiling(rng);
-    const blockedPairs = PW.shuffle(tiling, rng).slice(0, 2);
+    const blockedPairs = hard ? [] : PW.shuffle(tiling, rng).slice(0, 2);
     const blocked = new Set();
     blockedPairs.forEach(function (pair) {
       blocked.add(pair[0]);
@@ -1688,6 +2102,200 @@
     return { el: root, reset: reset, hint: hint };
   }
 
+  function createSlideHard(seed, api) {
+    const rng = PW.rngFromSeed(seed);
+    const SIZE = 4;
+    const COUNT = SIZE * SIZE;
+    const goal = [];
+    for (let n = 1; n < COUNT; n++) goal.push(n);
+    goal.push(0);
+
+    const DIRS = [
+      { name: 'U', dr: -1, dc: 0, opposite: 'D' },
+      { name: 'D', dr: 1, dc: 0, opposite: 'U' },
+      { name: 'L', dr: 0, dc: -1, opposite: 'R' },
+      { name: 'R', dr: 0, dc: 1, opposite: 'L' }
+    ];
+    const BY_NAME = {};
+    DIRS.forEach(function (d) { BY_NAME[d.name] = d; });
+
+    function neighbourOf(blank, dirName) {
+      const r = Math.floor(blank / SIZE);
+      const c = blank % SIZE;
+      const d = BY_NAME[dirName];
+      const nr = r + d.dr;
+      const nc = c + d.dc;
+      if (nr < 0 || nr >= SIZE || nc < 0 || nc >= SIZE) return -1;
+      return nr * SIZE + nc;
+    }
+
+    function legalDirs(blank, avoidName) {
+      return DIRS.filter(function (d) {
+        if (avoidName && d.name === avoidName) return false;
+        return neighbourOf(blank, d.name) !== -1;
+      });
+    }
+
+    const tiles = goal.slice();
+    let blank = COUNT - 1;
+    const scrambleDirs = [];
+    let lastDir = null;
+    for (let step = 0; step < 60; step++) {
+      let options = legalDirs(blank, lastDir ? lastDir.opposite : null);
+      if (!options.length) options = legalDirs(blank, null);
+      const dir = options[PW.randInt(rng, options.length)];
+      const nb = neighbourOf(blank, dir.name);
+      tiles[blank] = tiles[nb];
+      tiles[nb] = 0;
+      blank = nb;
+      scrambleDirs.push(dir.name);
+      lastDir = dir;
+    }
+    if (tiles.every(function (v, i) { return v === goal[i]; })) {
+      const options = legalDirs(blank, null);
+      const dir = options[PW.randInt(rng, options.length)];
+      const nb = neighbourOf(blank, dir.name);
+      tiles[blank] = tiles[nb];
+      tiles[nb] = 0;
+      blank = nb;
+      scrambleDirs.push(dir.name);
+    }
+
+    const initial = tiles.slice();
+    const initialQueue = [];
+    for (let i = scrambleDirs.length - 1; i >= 0; i--) {
+      initialQueue.push(BY_NAME[scrambleDirs[i]].opposite);
+    }
+    let state = initial.slice();
+    let solutionQueue = initialQueue.slice();
+    let moves = 0;
+    let hintedTile = 0;
+    let done = false;
+
+    const root = makeRoot('slide-root hard');
+    root.innerHTML =
+      '<div class="pz-status" data-moves></div>' +
+      '<div class="slide-board" role="group" aria-label="Fifteen tile sliding puzzle"></div>' +
+      '<div class="pz-status" data-hint></div>';
+
+    const board = root.querySelector('.slide-board');
+    const movesEl = root.querySelector('[data-moves]');
+    const hintEl = root.querySelector('[data-hint]');
+    const tileEls = [];
+    const pct = 100 / SIZE;
+
+    for (let num = 1; num < COUNT; num++) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'slide-tile';
+      b.dataset.num = String(num);
+      b.innerHTML = '<span>' + num + '</span>';
+      b.style.width = pct + '%';
+      b.style.height = pct + '%';
+      b.addEventListener('click', function () { slide(num); });
+      tileEls[num] = b;
+      board.appendChild(b);
+    }
+
+    function layout(animate) {
+      if (!animate) tileEls.forEach(function (b) { if (b) b.style.transition = 'none'; });
+      for (let num = 1; num < COUNT; num++) {
+        const idx = state.indexOf(num);
+        const r = Math.floor(idx / SIZE);
+        const c = idx % SIZE;
+        const b = tileEls[num];
+        b.style.left = (c * pct) + '%';
+        b.style.top = (r * pct) + '%';
+        b.setAttribute('aria-label', 'Tile ' + num + ', row ' + (r + 1) + ' column ' + (c + 1));
+      }
+      if (!animate) {
+        void board.offsetWidth;
+        window.requestAnimationFrame(function () {
+          tileEls.forEach(function (b) { if (b) b.style.transition = ''; });
+        });
+      }
+    }
+
+    function updateMoves() {
+      movesEl.textContent = 'Moves: ' + moves;
+    }
+
+    function clearHint() {
+      if (hintedTile && tileEls[hintedTile]) tileEls[hintedTile].classList.remove('hint-target');
+      hintedTile = 0;
+    }
+
+    function hint() {
+      if (done) return { ok: false, message: 'The tiles are already in order.' };
+      if (!solutionQueue.length) return { ok: false, message: 'The tiles are already in order.' };
+      const blankNow = state.indexOf(0);
+      const nb = neighbourOf(blankNow, solutionQueue[0]);
+      if (nb === -1) return { ok: false, message: 'No next move found.' };
+      const tile = state[nb];
+      clearHint();
+      hintedTile = tile;
+      tileEls[tile].classList.add('hint-target');
+      return { ok: true, message: 'Slide tile ' + tile + ' next.' };
+    }
+
+    function slide(num) {
+      if (done) return;
+      const idx = state.indexOf(num);
+      const blankNow = state.indexOf(0);
+      const dr = Math.floor(idx / SIZE) - Math.floor(blankNow / SIZE);
+      const dc = (idx % SIZE) - (blankNow % SIZE);
+      let dirName = null;
+      if (dr === -1 && dc === 0) dirName = 'U';
+      else if (dr === 1 && dc === 0) dirName = 'D';
+      else if (dr === 0 && dc === -1) dirName = 'L';
+      else if (dr === 0 && dc === 1) dirName = 'R';
+      if (!dirName) return;
+
+      clearHint();
+      state[blankNow] = num;
+      state[idx] = 0;
+      moves++;
+      const opposite = BY_NAME[dirName].opposite;
+      if (solutionQueue.length && solutionQueue[0] === dirName) {
+        solutionQueue.shift();
+      } else {
+        solutionQueue.unshift(opposite);
+      }
+      cue(api, 'tap');
+      layout(true);
+      updateMoves();
+      if (state.every(function (v, i) { return v === goal[i]; })) {
+        done = true;
+        solutionQueue = [];
+        setStatus(hintEl, '1 to 15 in order — beautifully shifted!', 'good');
+        cue(api, 'good');
+        declareWin(api);
+      }
+    }
+
+    function reset() {
+      state = initial.slice();
+      solutionQueue = initialQueue.slice();
+      moves = 0;
+      done = false;
+      clearHint();
+      layout(false);
+      updateMoves();
+      setStatus(hintEl, 'Tap a tile next to the gap to slide it.', '');
+    }
+
+    layout(false);
+    updateMoves();
+    setStatus(hintEl, 'Tap a tile next to the gap to slide it.', '');
+
+    return { el: root, reset: reset, hint: hint };
+  }
+
+  function createSlideDispatch(seed, api, options) {
+    if (options && options.hard) return createSlideHard(seed, api);
+    return createSlide(seed, api);
+  }
+
   /* ========================================================================
      7. Pipe Puzzle — "Live Wire"
      ======================================================================== */
@@ -1714,18 +2322,20 @@
     return PIPE_W;
   }
 
-  function generatePipePath(rng) {
-    const fallback = [[3, 0], [3, 1], [2, 1], [2, 2], [1, 2], [1, 3]];
+  function generatePipePath(rng, side, minLength) {
+    const fallbackFour = [[3, 0], [3, 1], [2, 1], [2, 2], [1, 2], [1, 3]];
+    const fallbackFive = [[4, 0], [4, 1], [4, 2], [3, 2], [3, 1], [2, 1], [2, 2], [2, 3], [1, 3], [1, 4]];
+    const last = side - 1;
     for (let attempt = 0; attempt < 90; attempt++) {
-      const startRow = PW.randInt(rng, 4);
+      const startRow = PW.randInt(rng, side);
       const visited = new Set();
       const path = [];
       let found = null;
-      visited.add(startRow * 4);
+      visited.add(startRow * side);
       path.push([startRow, 0]);
 
       function dfs(r, c) {
-        if (c === 3 && path.length >= 6) {
+        if (c === last && path.length >= minLength) {
           found = path.map(function (p) { return p.slice(); });
           return true;
         }
@@ -1733,8 +2343,8 @@
         for (let k = 0; k < moves.length; k++) {
           const nr = r + moves[k][0];
           const nc = c + moves[k][1];
-          if (nr < 0 || nr > 3 || nc < 0 || nc > 3) continue;
-          const key = nr * 4 + nc;
+          if (nr < 0 || nr > last || nc < 0 || nc > last) continue;
+          const key = nr * side + nc;
           if (visited.has(key)) continue;
           visited.add(key);
           path.push([nr, nc]);
@@ -1747,7 +2357,7 @@
 
       if (dfs(startRow, 0) && found) return found;
     }
-    return fallback;
+    return side === 5 ? fallbackFive : fallbackFour;
   }
 
   function pipeMarkup(mask) {
@@ -1765,9 +2375,12 @@
     );
   }
 
-  function createPipes(seed, api) {
+  function createPipes(seed, api, options) {
+    const hard = !!(options && options.hard);
+    const SIDE = hard ? 5 : 4;
+    const COUNT = SIDE * SIDE;
     const rng = PW.rngFromSeed(seed);
-    const path = generatePipePath(rng);
+    const path = generatePipePath(rng, SIDE, hard ? 10 : 6);
     const solvedOnPath = new Map();
 
     for (let i = 0; i < path.length; i++) {
@@ -1778,14 +2391,14 @@
       else mask |= directionBit(path[i - 1][0] - r, path[i - 1][1] - c);
       if (i === path.length - 1) mask |= PIPE_E;
       else mask |= directionBit(path[i + 1][0] - r, path[i + 1][1] - c);
-      solvedOnPath.set(r * 4 + c, mask);
+      solvedOnPath.set(r * SIDE + c, mask);
     }
 
-    const startIdx = path[0][0] * 4 + path[0][1];
-    const endIdx = path[path.length - 1][0] * 4 + path[path.length - 1][1];
-    const initialMasks = new Array(16).fill(0);
+    const startIdx = path[0][0] * SIDE + path[0][1];
+    const endIdx = path[path.length - 1][0] * SIDE + path[path.length - 1][1];
+    const initialMasks = new Array(COUNT).fill(0);
 
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < COUNT; i++) {
       let base;
       if (solvedOnPath.has(i)) {
         base = solvedOnPath.get(i);
@@ -1811,16 +2424,16 @@
       seen.add(startIdx);
       while (queue.length) {
         const cur = queue.shift();
-        const r = cur >> 2;
-        const c = cur & 3;
+        const r = Math.floor(cur / SIDE);
+        const c = cur % SIDE;
         const mask = masks[cur];
         for (let k = 0; k < PIPE_DIRS.length; k++) {
           const dir = PIPE_DIRS[k];
           if (!(mask & dir.bit)) continue;
           const nr = r + dir.dr;
           const nc = c + dir.dc;
-          if (nr < 0 || nr > 3 || nc < 0 || nc > 3) continue;
-          const next = nr * 4 + nc;
+          if (nr < 0 || nr >= SIDE || nc < 0 || nc >= SIDE) continue;
+          const next = nr * SIDE + nc;
           if (seen.has(next)) continue;
           if (masks[next] & dir.opposite) {
             seen.add(next);
@@ -1844,7 +2457,7 @@
     }
     masks = initialMasks.slice();
 
-    const root = makeRoot('pipes-root');
+    const root = makeRoot('pipes-root' + (hard ? ' hard' : ''));
     root.innerHTML =
       '<div class="pipes-board" role="group" aria-label="Pipe grid"></div>' +
       '<div class="pz-status" data-status></div>';
@@ -1854,15 +2467,15 @@
     const cells = [];
     const svgs = [];
 
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < COUNT; i++) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'pipe-cell';
       if (i === startIdx) b.classList.add('is-start');
       if (i === endIdx) b.classList.add('is-end');
 
-      const r = i >> 2;
-      const c = i & 3;
+      const r = Math.floor(i / SIDE);
+      const c = i % SIDE;
       const where = 'row ' + (r + 1) + ', column ' + (c + 1);
       const label = i === startIdx ? 'Power cell, ' + where : i === endIdx ? 'Bulb cell, ' + where : 'Pipe, ' + where;
       b.setAttribute('aria-label', label + '. Tap to rotate.');
@@ -1899,15 +2512,15 @@
 
     function paintLive() {
       const live = connectedSet();
-      for (let i = 0; i < 16; i++) cells[i].classList.toggle('is-live', live.has(i));
+      for (let i = 0; i < COUNT; i++) cells[i].classList.toggle('is-live', live.has(i));
     }
 
     function paintHint() {
-      for (let i = 0; i < 16; i++) cells[i].classList.toggle('hint-glow', i === hintedIdx);
+      for (let i = 0; i < COUNT; i++) cells[i].classList.toggle('hint-glow', i === hintedIdx);
     }
 
     function paintAll() {
-      for (let i = 0; i < 16; i++) paintCell(i);
+      for (let i = 0; i < COUNT; i++) paintCell(i);
       paintLive();
       paintHint();
     }
@@ -1951,16 +2564,16 @@
           }
           return false;
         }
-        const r = cur >> 2;
-        const c = cur & 3;
+        const r = Math.floor(cur / SIDE);
+        const c = cur % SIDE;
         const mask = masksFor[cur][curDelta];
         for (let k = 0; k < PIPE_DIRS.length; k++) {
           const dir = PIPE_DIRS[k];
           if (!(mask & dir.bit)) continue;
           const nr = r + dir.dr;
           const nc = c + dir.dc;
-          if (nr < 0 || nr > 3 || nc < 0 || nc > 3) continue;
-          const next = nr * 4 + nc;
+          if (nr < 0 || nr >= SIDE || nc < 0 || nc >= SIDE) continue;
+          const next = nr * SIDE + nc;
           if (visited.has(next)) continue;
           for (let dnext = 0; dnext < 4; dnext++) {
             if (!(masksFor[next][dnext] & dir.opposite)) continue;
@@ -2024,7 +2637,8 @@
       accent: '#f3b95f',
       how: 'Fill a 4×4 grid so every row, column and 2×2 box holds 1–4.',
       instruction: 'Fill the 4×4 grid so every row, column and 2×2 box contains 1–4. Tap a tile, then pick a number.',
-      create: createSudoku
+      hardInstruction: 'Bonus size: fill the 6×6 grid so every row, column and 2×3 box contains 1–6. Tap a tile, then pick a number.',
+      create: createSudokuDispatch
     },
     lights: {
       title: 'Fuse Box',
@@ -2033,6 +2647,7 @@
       accent: '#ffd166',
       how: 'Flip switches to light all nine bulbs — every tap toggles its neighbours too.',
       instruction: 'Tap a switch to flip it and its neighbours. Light up all nine bulbs.',
+      hardInstruction: 'Bonus size: a 4×4 fuse box. Tap a switch to flip it and its neighbours, and light up all sixteen bulbs.',
       create: createLights
     },
     code: {
@@ -2042,6 +2657,7 @@
       accent: '#ff9b7f',
       how: 'Deduce a secret 3-digit code from exact and misplaced clues.',
       instruction: 'Guess the secret 3-digit code. Filled pip = right digit, right spot. Hollow pip = right digit, wrong spot. No repeats.',
+      hardInstruction: 'Bonus size: guess the secret 4-digit code. Filled pip = right digit, right spot. Hollow pip = right digit, wrong spot. No repeats.',
       create: createCode
     },
     mines: {
@@ -2051,6 +2667,7 @@
       accent: '#ff7a6e',
       how: 'Read the numbers and uncover every safe tile without losing all three hearts.',
       instruction: 'A number tells you how many mines touch that tile. Reveal all 13 safe tiles. Your first tap is safe; three booms reset the board.',
+      hardInstruction: 'Bonus size: a 5×5 minefield with 5 mines. Reveal all 20 safe tiles. Your first tap is safe; three booms reset the board.',
       create: createMines
     },
     domino: {
@@ -2060,6 +2677,7 @@
       accent: '#58dcc2',
       how: 'Cover every open tile with dominoes by pairing up neighbours.',
       instruction: 'Cover every open tile with dominoes. Tap two neighbouring tiles to place one, and tap a placed domino to lift it again.',
+      hardInstruction: 'Bonus size: the full 4×4 board with no gaps. Cover all sixteen tiles with eight dominoes. Tap a placed domino to lift it again.',
       create: createDomino
     },
     slide: {
@@ -2069,7 +2687,8 @@
       accent: '#93aaff',
       how: 'Slide the eight numbered tiles back into order, 1 through 8.',
       instruction: 'Slide the numbered tiles into order, 1 through 8, with the gap at the bottom right. You can only move a tile next to the gap.',
-      create: createSlide
+      hardInstruction: 'Bonus size: a 4×4 fifteen puzzle. Slide the numbered tiles into order, 1 through 15, with the gap at the bottom right.',
+      create: createSlideDispatch
     },
     pipes: {
       title: 'Live Wire',
@@ -2078,6 +2697,7 @@
       accent: '#66d9e8',
       how: 'Rotate pipe tiles to carry power from the power cell to the bulb cell.',
       instruction: 'Tap pipes to rotate them. Link the power cell (bolt badge) to the bulb cell so the live glow reaches it.',
+      hardInstruction: 'Bonus size: a 5×5 pipe grid. Rotate pipes to carry power from the power cell (bolt badge) to the bulb cell.',
       create: createPipes
     }
   };

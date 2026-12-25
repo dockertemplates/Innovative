@@ -10,6 +10,7 @@
 
   const STORAGE_KEY = 'puzzle-walls-v1';
   const WALL_COUNT = 3;
+  const BONUS_WALL_INDEX = WALL_COUNT;
   const BRICKS_PER_WALL = 7;
   const TOTAL_PER_DAY = WALL_COUNT * BRICKS_PER_WALL;
   const HINTS_PER_WALL = 1;
@@ -50,6 +51,22 @@
 
   function todayKey() {
     return dateKeyFor(new Date());
+  }
+
+  function currentWeekStart() {
+    const d = new Date();
+    d.setHours(12, 0, 0, 0);
+    const offset = (d.getDay() + 6) % 7; // Monday = 0 ... Sunday = 6
+    d.setDate(d.getDate() - offset);
+    return dateKeyFor(d);
+  }
+
+  function weekDayIndex(date) {
+    return (date.getDay() + 6) % 7;
+  }
+
+  function isSeventhDay(date) {
+    return weekDayIndex(date) === 6; // Sunday, the seventh day of the Monday–Sunday week
   }
 
   function yesterdayKey() {
@@ -96,19 +113,50 @@
     return { totalSolved: 0, streak: 0, lastSolvedDate: null };
   }
 
+  function freshWeekly() {
+    return {
+      weekStart: currentWeekStart(),
+      wallsBroken: 0,
+      unlocked: isSeventhDay(new Date()),
+      bonusBricks: new Array(BRICKS_PER_WALL).fill(false)
+    };
+  }
+
+  function sanitizeWeekly(data, weekStart, seventhDay) {
+    const fresh = {
+      weekStart: weekStart,
+      wallsBroken: 0,
+      unlocked: !!seventhDay,
+      bonusBricks: new Array(BRICKS_PER_WALL).fill(false)
+    };
+    if (!data || typeof data !== 'object' || data.weekStart !== weekStart) return fresh;
+
+    const count = Number(data.wallsBroken);
+    fresh.wallsBroken = Number.isFinite(count) ? Math.min(TOTAL_PER_DAY, Math.max(0, Math.floor(count))) : 0;
+    fresh.unlocked = !!data.unlocked || !!seventhDay;
+    if (Array.isArray(data.bonusBricks)) {
+      for (let b = 0; b < BRICKS_PER_WALL; b++) fresh.bonusBricks[b] = !!data.bonusBricks[b];
+    }
+    return fresh;
+  }
+
   function freshDay(date) {
     return {
       date: date,
       walls: defaultWalls(),
       activeWall: 0,
       stats: defaultStats(),
-      hintsUsed: new Array(WALL_COUNT).fill(0),
+      hintsUsed: new Array(WALL_COUNT + 1).fill(0),
+      weekly: freshWeekly(),
       muted: false
     };
   }
 
   function sanitizeState(data, today) {
     const base = freshDay(today);
+    const weekStart = currentWeekStart();
+    const seventhDay = isSeventhDay(new Date());
+    base.weekly = sanitizeWeekly(data && data.weekly, weekStart, seventhDay);
     if (!data || typeof data !== 'object') return base;
 
     const statsIn = data.stats && typeof data.stats === 'object' ? data.stats : {};
@@ -121,7 +169,10 @@
     };
     base.muted = !!data.muted;
 
-    if (data.date !== today) return base;
+    if (data.date !== today) {
+      base.activeWall = 0;
+      return base;
+    }
 
     const walls = defaultWalls();
     if (Array.isArray(data.walls)) {
@@ -130,12 +181,30 @@
         for (let b = 0; b < BRICKS_PER_WALL; b++) walls[w][b] = !!data.walls[w][b];
       }
     }
-    let activeWall = Number(data.activeWall);
-    if (!Number.isInteger(activeWall) || activeWall < 0 || activeWall >= WALL_COUNT) activeWall = 0;
 
-    const hintsUsed = new Array(WALL_COUNT).fill(0);
-    if (Array.isArray(data.hintsUsed)) {
+    const hadCurrentWeek = !!(data.weekly && data.weekly.weekStart === weekStart);
+    if (!hadCurrentWeek) {
+      let brokenToday = 0;
       for (let w = 0; w < WALL_COUNT; w++) {
+        let allDone = true;
+        for (let b = 0; b < BRICKS_PER_WALL; b++) {
+          if (!walls[w][b]) {
+            allDone = false;
+            break;
+          }
+        }
+        if (allDone) brokenToday++;
+      }
+      base.weekly.wallsBroken = Math.min(TOTAL_PER_DAY, Math.max(base.weekly.wallsBroken, brokenToday));
+    }
+
+    let activeWall = Number(data.activeWall);
+    if (!Number.isInteger(activeWall) || activeWall < 0 || activeWall > BONUS_WALL_INDEX) activeWall = 0;
+    if (activeWall === BONUS_WALL_INDEX && !base.weekly.unlocked) activeWall = 0;
+
+    const hintsUsed = new Array(WALL_COUNT + 1).fill(0);
+    if (Array.isArray(data.hintsUsed)) {
+      for (let w = 0; w < WALL_COUNT + 1; w++) {
         const used = Number(data.hintsUsed[w]);
         hintsUsed[w] = Number.isFinite(used)
           ? Math.min(HINTS_PER_WALL, Math.max(0, Math.floor(used)))
@@ -149,6 +218,7 @@
       activeWall: activeWall,
       stats: base.stats,
       hintsUsed: hintsUsed,
+      weekly: base.weekly,
       muted: base.muted
     };
   }
@@ -182,6 +252,7 @@
   }
 
   const dailyBar = $('dailyBar');
+  const weeklyBar = $('weeklyBar');
   const gameArea = $('gameArea');
   const statsRow = $('statsRow');
   const soundBtn = $('soundBtn');
@@ -433,21 +504,51 @@
      Daily puzzle data
      ------------------------------------------------------------------------ */
 
+  function isBonusWall(wallIndex) {
+    return wallIndex === BONUS_WALL_INDEX;
+  }
+
+  function bonusUnlocked() {
+    return !!(state.weekly && state.weekly.unlocked);
+  }
+
   function getWallTypes(wallIndex) {
+    if (isBonusWall(wallIndex)) {
+      const rng = PW.rngFromSeed('bonus|' + state.weekly.weekStart + '|wall|' + wallIndex + '|types|v1');
+      return PW.shuffle(TYPES, rng);
+    }
     const rng = PW.rngFromSeed(state.date + '|wall|' + wallIndex + '|types|v1');
     return PW.shuffle(TYPES, rng);
   }
 
   function getBrickSeed(wallIndex, brickIndex, type) {
+    if (isBonusWall(wallIndex)) {
+      return 'bonus|' + state.weekly.weekStart + '|brick|' + brickIndex + '|' + type + '|v1';
+    }
     return state.date + '|wall|' + wallIndex + '|brick|' + brickIndex + '|' + type + '|v1';
   }
 
+  function wallBricks(wallIndex) {
+    return isBonusWall(wallIndex) ? state.weekly.bonusBricks : state.walls[wallIndex];
+  }
+
   function solvedInWall(wallIndex) {
-    return state.walls[wallIndex].filter(Boolean).length;
+    return wallBricks(wallIndex).filter(Boolean).length;
   }
 
   function wallIsBroken(wallIndex) {
-    return state.walls[wallIndex].every(Boolean);
+    return wallBricks(wallIndex).every(Boolean);
+  }
+
+  function bonusCleared() {
+    return bonusUnlocked() && wallIsBroken(BONUS_WALL_INDEX);
+  }
+
+  function preferredDailyWall() {
+    for (let w = 0; w < WALL_COUNT; w++) {
+      if (!wallIsBroken(w)) return w;
+    }
+    return 0;
   }
 
   function totalSolvedToday() {
@@ -525,6 +626,48 @@
       '</div>';
   }
 
+  function renderWeeklyBar() {
+    const count = (state.weekly && state.weekly.wallsBroken) || 0;
+    const max = TOTAL_PER_DAY;
+    const percent = Math.round((count / max) * 100);
+    const unlocked = bonusUnlocked();
+    const cleared = bonusCleared();
+    const viewingBonus = state.activeWall === BONUS_WALL_INDEX && unlocked;
+    const tomorrow = !unlocked && weekDayIndex(new Date()) === 5; // Saturday
+
+    let action;
+    if (unlocked) {
+      const label = viewingBonus ? 'Daily walls' : (cleared ? 'View bonus' : 'Play bonus');
+      const cls = viewingBonus || cleared ? 'btn-ghost' : 'btn-primary';
+      const aria = viewingBonus
+        ? 'Back to daily walls'
+        : (cleared ? 'View the cleared weekly bonus wall' : 'Play the weekly bonus wall');
+      action =
+        '<button type="button" class="btn ' + cls + ' btn-small weekly-bonus-btn" data-bonus-toggle aria-label="' + aria + '">' +
+          PW.icon('chest') + '<span>' + label + '</span>' +
+        '</button>';
+    } else {
+      action = '<span class="weekly-lock">' + (tomorrow ? 'Unlocks tomorrow' : 'Unlocks Sunday') + '</span>';
+    }
+
+    const title =
+      '<span>Weekly bonus wall</span>' +
+      (cleared ? '<span class="weekly-done">' + PW.icon('check') + 'Cleared</span>' : '');
+
+    weeklyBar.innerHTML =
+      '<div class="weekly-top">' +
+        '<span class="weekly-icon" aria-hidden="true">' + PW.icon('chest') + '</span>' +
+        '<div class="weekly-copy">' +
+          '<p class="weekly-title">' + title + '</p>' +
+          '<p class="weekly-sub">Walls broken this week: ' + count + ' / ' + max + '</p>' +
+        '</div>' +
+        '<div class="weekly-action">' + action + '</div>' +
+      '</div>' +
+      '<div class="weekly-meter" role="progressbar" aria-valuemin="0" aria-valuemax="' + max + '" aria-valuenow="' + count + '" aria-label="Daily walls broken this week">' +
+        '<span style="width:' + percent + '%"></span>' +
+      '</div>';
+  }
+
   function renderStats() {
     const streak = displayedStreak();
     const total = state.stats.totalSolved || 0;
@@ -562,13 +705,100 @@
       '</section>';
   }
 
+  function buildBoardMarkup(wallIndex, types, solvedArr) {
+    let board = '';
+    for (let r = 0; r < RECESS_SLOTS.length; r++) {
+      const slot = RECESS_SLOTS[r];
+      board += '<div class="brick-recess" style="grid-row:' + slot.row + ';grid-column:' + slot.col + '" aria-hidden="true"></div>';
+    }
+    const bonus = isBonusWall(wallIndex);
+    for (let b = 0; b < BRICKS_PER_WALL; b++) {
+      const slot = BRICK_SLOTS[b];
+      const type = types[b];
+      const meta = PW.PUZZLES[type];
+      if (!meta) continue;
+      const placement = 'grid-row:' + slot.row + ';grid-column:' + slot.col + ' / span 2;';
+      if (solvedArr[b]) {
+        board +=
+          '<div class="brick-gap" style="' + placement + '--type-color:' + meta.accent + '" aria-label="Brick ' + (b + 1) + ', ' + meta.title + ' solved">' +
+            '<span class="gap-icon">' + PW.icon(meta.icon) + '</span>' +
+          '</div>';
+      } else {
+        board +=
+          '<button type="button" class="brick" data-wall="' + wallIndex + '" data-brick="' + b + '" style="' + placement + '"' +
+            ' aria-label="Hidden puzzle brick ' + (b + 1) + ' of ' + BRICKS_PER_WALL + ' on ' + (bonus ? 'the bonus wall' : 'wall ' + (wallIndex + 1)) + '">' +
+          '</button>';
+      }
+    }
+    return board;
+  }
+
+  function buildPipsMarkup(types, solvedArr) {
+    let pips = '';
+    for (let b = 0; b < BRICKS_PER_WALL; b++) {
+      if (solvedArr[b]) {
+        const meta = PW.PUZZLES[types[b]];
+        pips += '<span class="progress-pip done" style="--type-color:' + (meta ? meta.accent : 'var(--gold)') + '" title="' + (meta ? meta.title + ' solved' : 'Solved') + '">' + (meta ? PW.icon(meta.icon) : PW.icon('check')) + '</span>';
+      } else {
+        pips += '<span class="progress-pip" aria-hidden="true"></span>';
+      }
+    }
+    return pips;
+  }
+
+  function renderBonusWall() {
+    const wallIndex = BONUS_WALL_INDEX;
+    const types = getWallTypes(wallIndex);
+    const solved = state.weekly.bonusBricks;
+    const solvedCount = solvedInWall(wallIndex);
+    const wallDone = solvedCount === BRICKS_PER_WALL;
+    const board = buildBoardMarkup(wallIndex, types, solved);
+    const pips = buildPipsMarkup(types, solved);
+
+    let brokenBar = '';
+    if (wallDone) {
+      brokenBar =
+        '<div class="wall-broken-bar">' +
+          '<span class="broken-label">' + PW.icon('check') + ' Bonus wall cleared</span>' +
+          '<button type="button" class="btn btn-ghost btn-small" data-bonus-toggle>Daily walls</button>' +
+        '</div>';
+    }
+
+    const hint = wallDone
+      ? 'Bonus wall cleared — seven harder puzzles, zero survivors, and none of them counted toward today\'s 21.'
+      : 'A special wall of seven harder puzzles. <strong>Clear all seven — it does not count toward today\'s 21.</strong>';
+
+    gameArea.innerHTML =
+      '<section class="wall-wrap bonus-wrap" aria-label="Weekly bonus wall, 7 harder puzzles">' +
+        '<div class="wall-card bonus">' +
+          '<div class="wall-card-top">' +
+            '<span class="wall-plaque">' + PW.icon('chest') + ' ' + (wallDone ? 'Bonus wall · cleared' : 'Bonus wall · 7 harder puzzles') + '</span>' +
+            '<span class="wall-count">' + solvedCount + ' of ' + BRICKS_PER_WALL + ' smashed</span>' +
+          '</div>' +
+          '<div class="wall-frame">' +
+            '<div class="brick-board">' + board + '</div>' +
+          '</div>' +
+          brokenBar +
+        '</div>' +
+        '<div class="wall-under">' +
+          '<div class="brick-progress" role="img" aria-label="' + solvedCount + ' of ' + BRICKS_PER_WALL + ' bonus bricks solved">' + pips + '</div>' +
+          '<p class="hint-line">' + hint + '</p>' +
+        '</div>' +
+        '<button type="button" class="btn btn-ghost btn-wide bonus-back" data-bonus-toggle>' + PW.icon('wall') + '<span>Back to daily walls</span></button>' +
+      '</section>';
+  }
+
   function renderGameArea() {
+    if (state.activeWall === BONUS_WALL_INDEX && bonusUnlocked()) {
+      renderBonusWall();
+      return;
+    }
     if (totalSolvedToday() >= TOTAL_PER_DAY) {
       renderDailyComplete();
       return;
     }
 
-    const wallIndex = state.activeWall;
+    const wallIndex = state.activeWall === BONUS_WALL_INDEX ? 0 : state.activeWall;
     const types = getWallTypes(wallIndex);
     const solved = state.walls[wallIndex];
     const solvedCount = solvedInWall(wallIndex);
@@ -594,30 +824,7 @@
       );
     }
 
-    let board = '';
-    for (let r = 0; r < RECESS_SLOTS.length; r++) {
-      const slot = RECESS_SLOTS[r];
-      board += '<div class="brick-recess" style="grid-row:' + slot.row + ';grid-column:' + slot.col + '" aria-hidden="true"></div>';
-    }
-
-    for (let b = 0; b < BRICKS_PER_WALL; b++) {
-      const slot = BRICK_SLOTS[b];
-      const type = types[b];
-      const meta = PW.PUZZLES[type];
-      if (!meta) continue;
-      const placement = 'grid-row:' + slot.row + ';grid-column:' + slot.col + ' / span 2;';
-      if (solved[b]) {
-        board +=
-          '<div class="brick-gap" style="' + placement + '--type-color:' + meta.accent + '" aria-label="Brick ' + (b + 1) + ', ' + meta.title + ' solved">' +
-            '<span class="gap-icon">' + PW.icon(meta.icon) + '</span>' +
-          '</div>';
-      } else {
-        board +=
-          '<button type="button" class="brick" data-wall="' + wallIndex + '" data-brick="' + b + '" style="' + placement + '"' +
-            ' aria-label="Hidden puzzle brick ' + (b + 1) + ' of ' + BRICKS_PER_WALL + ' on wall ' + (wallIndex + 1) + '">' +
-          '</button>';
-      }
-    }
+    const board = buildBoardMarkup(wallIndex, types, solved);
 
     let brokenBar = '';
     if (wallDone) {
@@ -631,16 +838,7 @@
         '</div>';
     }
 
-    let pips = '';
-    for (let b = 0; b < BRICKS_PER_WALL; b++) {
-      if (solved[b]) {
-        const meta = PW.PUZZLES[types[b]];
-        pips += '<span class="progress-pip done" style="--type-color:' + (meta ? meta.accent : 'var(--gold)') + '" title="' + (meta ? meta.title + ' solved' : 'Solved') + '">' + (meta ? PW.icon(meta.icon) : PW.icon('check')) + '</span>';
-      } else {
-        pips += '<span class="progress-pip" aria-hidden="true"></span>';
-      }
-    }
-
+    const pips = buildPipsMarkup(types, solved);
     const hint = wallDone
       ? 'This wall is history. Pick another wall above, or take on the next one.'
       : 'Tap a brick to reveal its hidden puzzle. <strong>Solve it to smash the brick.</strong>';
@@ -668,6 +866,7 @@
   function renderAll() {
     renderSoundButton();
     renderDailyBar();
+    renderWeeklyBar();
     renderGameArea();
     renderStats();
     updateCountdowns();
@@ -677,6 +876,15 @@
   function focusWallTab(wallIndex) {
     const tab = gameArea.querySelector('[data-wall-tab="' + wallIndex + '"]');
     if (tab) tab.focus({ preventScroll: true });
+  }
+
+  function focusWallControl(wallIndex) {
+    if (wallIndex === BONUS_WALL_INDEX) {
+      const bonusBtn = weeklyBar.querySelector('[data-bonus-toggle]');
+      if (bonusBtn) bonusBtn.focus({ preventScroll: true });
+      return;
+    }
+    focusWallTab(wallIndex);
   }
 
   /* ------------------------------------------------------------------------
@@ -777,7 +985,7 @@
     }
 
     // Reserve the wall's hint first: a hint can finish the puzzle and save state immediately.
-    if (!Array.isArray(state.hintsUsed)) state.hintsUsed = new Array(WALL_COUNT).fill(0);
+    if (!Array.isArray(state.hintsUsed)) state.hintsUsed = new Array(WALL_COUNT + 1).fill(0);
     state.hintsUsed[wall] = (state.hintsUsed[wall] || 0) + 1;
 
     let result = null;
@@ -808,21 +1016,27 @@
 
   function openBrick(wallIndex, brickIndex) {
     if (wallBusy || activeModal) return;
-    if (!state.walls[wallIndex] || state.walls[wallIndex][brickIndex]) return;
+    const hard = isBonusWall(wallIndex);
+    if (hard) {
+      if (!bonusUnlocked()) return;
+      if (!state.weekly || !Array.isArray(state.weekly.bonusBricks) || state.weekly.bonusBricks[brickIndex]) return;
+    } else if (!state.walls[wallIndex] || state.walls[wallIndex][brickIndex]) {
+      return;
+    }
 
     const types = getWallTypes(wallIndex);
     const type = types[brickIndex];
     const meta = PW.PUZZLES[type];
     if (!meta) return;
 
-    const cacheKey = state.date + '|' + wallIndex + '|' + brickIndex + '|' + type;
+    const cacheKey = (hard ? 'bonus|' + state.weekly.weekStart : state.date) + '|' + wallIndex + '|' + brickIndex + '|' + type;
     let instance = puzzleCache.get(cacheKey);
     if (!instance) {
       try {
         instance = meta.create(getBrickSeed(wallIndex, brickIndex, type), {
           sfx: playSfx,
           win: function () { handlePuzzleWin(); }
-        });
+        }, { hard: hard });
       } catch (err) {
         console.error('Puzzle failed to start:', err);
         toast('That brick is stuck. Try another one.');
@@ -842,9 +1056,9 @@
 
     pzIcon.innerHTML = PW.icon(meta.icon);
     pzIcon.style.setProperty('--accent', meta.accent);
-    pzKind.textContent = meta.kind + ' · Wall ' + (wallIndex + 1) + ', brick ' + (brickIndex + 1);
+    pzKind.textContent = meta.kind + ' · ' + (hard ? 'Bonus wall' : 'Wall ' + (wallIndex + 1)) + ', brick ' + (brickIndex + 1);
     pzTitle.textContent = meta.title;
-    pzInstruction.textContent = meta.instruction;
+    pzInstruction.textContent = hard && meta.hardInstruction ? meta.hardInstruction : meta.instruction;
 
     pzStage.classList.remove('is-won');
     pzStage.style.minHeight = '';
@@ -899,10 +1113,22 @@
   function handlePuzzleWin() {
     const cb = currentBrick;
     if (!cb || cb.won) return;
-    if (state.walls[cb.wallIndex][cb.brickIndex]) return;
 
-    cb.won = true;
-    state.walls[cb.wallIndex][cb.brickIndex] = true;
+    const hard = isBonusWall(cb.wallIndex);
+    if (hard) {
+      if (!bonusUnlocked() || !state.weekly || !Array.isArray(state.weekly.bonusBricks)) return;
+      if (state.weekly.bonusBricks[cb.brickIndex]) return;
+      cb.won = true;
+      state.weekly.bonusBricks[cb.brickIndex] = true;
+    } else {
+      if (!state.walls[cb.wallIndex] || state.walls[cb.wallIndex][cb.brickIndex]) return;
+      cb.won = true;
+      state.walls[cb.wallIndex][cb.brickIndex] = true;
+      if (solvedInWall(cb.wallIndex) === BRICKS_PER_WALL) {
+        state.weekly.wallsBroken = Math.min(TOTAL_PER_DAY, (state.weekly.wallsBroken || 0) + 1);
+      }
+    }
+
     state.activeWall = cb.wallIndex;
     registerSolve();
     saveState();
@@ -912,6 +1138,7 @@
     showPuzzleSuccess(meta, solvedNow);
     playSfx('solve');
     renderDailyBar();
+    renderWeeklyBar();
     renderStats();
     announce('Brick smashed. ' + meta.title + ' solved.');
 
@@ -947,7 +1174,7 @@
       if (wallDone) {
         openWallComplete(wallIndex);
       } else {
-        focusWallTab(wallIndex);
+        focusWallControl(wallIndex);
       }
     }, prefersReduced ? 60 : 450);
   }
@@ -957,6 +1184,23 @@
      ------------------------------------------------------------------------ */
 
   function openWallComplete(wallIndex) {
+    if (isBonusWall(wallIndex)) {
+      wcEyebrow.textContent = 'Bonus wall cleared';
+      wcIcon.innerHTML = PW.icon('chest');
+      wcTitle.textContent = 'Seven harder bricks, zero survivors.';
+      wcText.textContent = 'Weekly bonus wall demolished — and it does not count toward today\'s 21 daily puzzles.';
+      wcPrimary.textContent = 'Back to the wall';
+      wcSecondary.hidden = true;
+      wcPrimary.dataset.nextWall = '';
+      wcPrimary.dataset.allDone = 'false';
+      wcPrimary.dataset.bonusDone = 'true';
+
+      openModal(wallComplete, 'celebrate', null);
+      if (!prefersReduced) launchConfetti();
+      playSfx('victory');
+      return;
+    }
+
     const next = nextIncompleteWall(wallIndex);
     const allDone = totalSolvedToday() >= TOTAL_PER_DAY;
     const wallNo = wallIndex + 1;
@@ -980,6 +1224,7 @@
 
     wcPrimary.dataset.nextWall = next !== -1 ? String(next) : '';
     wcPrimary.dataset.allDone = allDone ? 'true' : 'false';
+    wcPrimary.dataset.bonusDone = 'false';
 
     openModal(wallComplete, 'celebrate', null);
     if (!prefersReduced) launchConfetti();
@@ -989,7 +1234,7 @@
   function dismissCelebration() {
     if (!activeModal || activeModal.name !== 'celebrate') return;
     closeActiveModal(false);
-    focusWallTab(state.activeWall);
+    focusWallControl(state.activeWall);
   }
 
   /* ------------------------------------------------------------------------
@@ -998,16 +1243,31 @@
 
   function selectWall(index) {
     if (wallBusy) return;
-    if (!Number.isInteger(index) || index < 0 || index >= WALL_COUNT) return;
+    if (!Number.isInteger(index) || index < 0 || index > BONUS_WALL_INDEX) return;
+    if (index === BONUS_WALL_INDEX && !bonusUnlocked()) return;
     if (state.activeWall === index) return;
     state.activeWall = index;
     saveState();
     playSfx('tap');
+    renderWeeklyBar();
     renderGameArea();
-    focusWallTab(index);
+    focusWallControl(index);
+  }
+
+  function toggleBonusWall() {
+    if (wallBusy) return;
+    if (state.activeWall === BONUS_WALL_INDEX) {
+      selectWall(preferredDailyWall());
+    } else if (bonusUnlocked()) {
+      selectWall(BONUS_WALL_INDEX);
+    }
   }
 
   gameArea.addEventListener('click', function (event) {
+    if (event.target.closest('[data-bonus-toggle]')) {
+      toggleBonusWall();
+      return;
+    }
     const next = event.target.closest('[data-next-wall]');
     if (next) {
       selectWall(Number(next.dataset.nextWall));
@@ -1022,6 +1282,10 @@
     if (brick) {
       openBrick(Number(brick.dataset.wall), Number(brick.dataset.brick));
     }
+  });
+
+  weeklyBar.addEventListener('click', function (event) {
+    if (event.target.closest('[data-bonus-toggle]')) toggleBonusWall();
   });
 
   gameArea.addEventListener('keydown', function (event) {
@@ -1053,6 +1317,12 @@
 
   // Celebration buttons and backdrop.
   wcPrimary.addEventListener('click', function () {
+    if (wcPrimary.dataset.bonusDone === 'true') {
+      closeActiveModal(false);
+      renderAll();
+      focusWallControl(state.activeWall === BONUS_WALL_INDEX ? BONUS_WALL_INDEX : preferredDailyWall());
+      return;
+    }
     const allDone = wcPrimary.dataset.allDone === 'true';
     const next = wcPrimary.dataset.nextWall === '' ? -1 : Number(wcPrimary.dataset.nextWall);
     closeActiveModal(false);
@@ -1149,15 +1419,28 @@
 
     const stats = state.stats;
     const muted = state.muted;
+    const oldWeekly = state.weekly;
+    const weekStart = currentWeekStart();
+    const sameWeek = !!(oldWeekly && oldWeekly.weekStart === weekStart);
+    const weekly = sameWeek ? oldWeekly : freshWeekly();
+    if (isSeventhDay(new Date())) weekly.unlocked = true;
+    const bonusJustUnlocked = weekly.unlocked && (!sameWeek || !oldWeekly.unlocked);
+
     state = freshDay(newKey);
     state.stats = stats;
     state.muted = muted;
+    state.weekly = weekly;
     puzzleCache.clear();
 
     saveState();
     renderAll();
-    toast('Fresh walls just arrived — 21 new puzzles await.');
-    announce('A new day. Three fresh walls and twenty-one new puzzles.');
+    if (bonusJustUnlocked) {
+      toast('Fresh walls are here — the weekly bonus wall is unlocked!');
+      announce('A new day. Three fresh walls, twenty-one new puzzles, and the weekly bonus wall is unlocked.');
+    } else {
+      toast('Fresh walls just arrived — 21 new puzzles await.');
+      announce('A new day. Three fresh walls and twenty-one new puzzles.');
+    }
   }
 
   function tick() {

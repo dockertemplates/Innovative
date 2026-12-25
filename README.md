@@ -1,6 +1,6 @@
 # Puzzle Walls
 
-A daily brick-breaking puzzle game. Each day gives you three walls, and every wall hides seven puzzle bricks — one for each of seven different puzzles. Crack a brick open, solve what is inside, and the brick shatters. Smash all seven bricks to bring the wall down. Three walls a day means twenty-one puzzles, then fresh walls at midnight.
+A daily brick-breaking puzzle game. Each day gives you three walls, and every wall hides seven puzzle bricks — one for each of seven different puzzles. Crack a brick open, solve what is inside, and the brick shatters. Smash all seven bricks to bring the wall down. Three walls a day means twenty-one puzzles, then fresh walls at midnight. Break daily walls during the week and a seventh-day bonus wall of harder puzzles unlocks on Sunday.
 
 ## Play
 
@@ -11,6 +11,7 @@ Open `index.html` in a browser, or press **Run** in FreeMilk. There is no build 
 - Break all seven bricks in a wall to topple it.
 - Stuck? Every wall includes one free hint. Use the **Hint** button inside any puzzle on that wall; hints refresh with the walls at midnight.
 - Three walls per day, 21 puzzles maximum. Progress, hints used, streak and sound preference are saved on the device.
+- **Weekly bonus:** The app tracks how many daily walls you break during the Monday–Sunday week. On Sunday — the seventh day — a bonus wall unlocks with seven harder versions of the same puzzle types. It has its own save slot and does not count toward the daily 21.
 
 ## The seven hidden puzzles
 
@@ -24,6 +25,22 @@ Open `index.html` in a browser, or press **Run** in FreeMilk. There is no build 
 | Slide Shift | 8-Puzzle | Slide the numbered tiles back into order, 1 to 8. |
 | Live Wire | Pipe Puzzle | Rotate pipes to carry power from the power cell to the bulb cell. |
 
+## Weekly bonus wall
+
+The weekly bonus bar shows how many daily walls have been broken this week (out of 21) and when the bonus unlocks. On Sunday the **Play bonus** button opens a special wall with seven harder puzzles:
+
+| Puzzle | Bonus setting |
+| --- | --- |
+| Number Grid | 6×6 Sudoku with 2×3 boxes and digits 1–6 |
+| Fuse Box | 4×4 Lights Out with 16 bulbs |
+| Crack the Code | 4-digit code, no repeats |
+| Minefield | 5×5 board with 5 mines |
+| Domino Tiling | Full 4×4 board, all eight dominoes |
+| Slide Shift | 4×4 fifteen puzzle |
+| Live Wire | 5×5 pipe grid with a longer route |
+
+The bonus wall saves its own seven bricks, has its own free hint, and resets with the new week. Its bricks do not change the daily 21-puzzle count or the three-wall daily limit.
+
 ## How it works
 
 - **Daily reset:** The local calendar date is the daily key. New walls appear at local midnight, and the countdown in the footer shows when.
@@ -31,6 +48,7 @@ Open `index.html` in a browser, or press **Run** in FreeMilk. There is no build 
 - **Seven different puzzles per wall:** Every wall holds a shuffled set of all seven puzzle types, one each, so each day has 21 puzzles with every type appearing three times.
 - **Guaranteed solvable:** Every generator builds from a solved state or verifies uniqueness/solvability before presenting the puzzle.
 - **One hint per wall:** Hint use is stored per wall in the daily save. Each puzzle's hint gives one useful next step (such as filling a correct Sudoku digit, opening a safe mine tile, crossing an absent code digit off the keypad, marking a needed switch, tile, domino or pipe, or highlighting the next slide) and the wall's hint allowance resets at midnight.
+- **Weekly tracking:** Daily wall completions increment the week's count. The week starts on Monday, the seventh day is Sunday, and the weekly record resets on Monday. Bonus progress and the bonus wall's free hint are stored in the same weekly record.
 - **Saving:** Progress is kept in `localStorage` under `puzzle-walls-v1`; streaks and all-time brick counts carry across days.
 - **No network:** Icons, sounds (Web Audio) and visuals are made in the browser. Nothing is fetched.
 
