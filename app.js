@@ -14,6 +14,33 @@
   const BRICKS_PER_WALL = 7;
   const TOTAL_PER_DAY = WALL_COUNT * BRICKS_PER_WALL;
   const HINTS_PER_WALL = 1;
+  const THEMES = [
+    {
+      id: 'terracotta',
+      name: 'Terracotta',
+      blurb: 'Warm clay bricks and sun-baked mortar.',
+      preview: { wallA: '#3d2a20', wallB: '#1f140f', brickA: '#e37a4d', brickB: '#a94322', trim: '#f5c15c' }
+    },
+    {
+      id: 'midnight',
+      name: 'Midnight Blue',
+      blurb: 'Cool steel bricks under a moonlit sky.',
+      preview: { wallA: '#233a5c', wallB: '#101c31', brickA: '#5a8bc9', brickB: '#294b7d', trim: '#8fd3ff' }
+    },
+    {
+      id: 'moss',
+      name: 'Mossy Stone',
+      blurb: 'Quiet forest greens and old garden stone.',
+      preview: { wallA: '#34452a', wallB: '#182114', brickA: '#7d9a5c', brickB: '#465c33', trim: '#b9d38b' }
+    },
+    {
+      id: 'candy',
+      name: 'Candy Shop',
+      blurb: 'Bubblegum bricks with sweet berry trim.',
+      preview: { wallA: '#5a2c4f', wallB: '#2c152b', brickA: '#ff8fc7', brickB: '#c9448a', trim: '#ffb6e2' }
+    }
+  ];
+  const DEFAULT_THEME = 'terracotta';
   const TYPES = PW.PUZZLE_ORDER.slice();
   const REDUCED_MOTION = window.matchMedia
     ? window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -149,6 +176,17 @@
     return { totalSolved: 0, streak: 0, lastSolvedDate: null };
   }
 
+  function validThemeId(id) {
+    return THEMES.some(function (theme) { return theme.id === id; });
+  }
+
+  function themeById(id) {
+    for (let i = 0; i < THEMES.length; i++) {
+      if (THEMES[i].id === id) return THEMES[i];
+    }
+    return THEMES[0];
+  }
+
   function countBrokenWalls(walls) {
     if (!Array.isArray(walls)) return 0;
     let count = 0;
@@ -222,6 +260,7 @@
       hintsUsed: new Array(WALL_COUNT + 1).fill(0),
       weekly: freshWeekly(),
       history: {},
+      theme: DEFAULT_THEME,
       muted: false
     };
   }
@@ -232,6 +271,7 @@
     const seventhDay = isSeventhDay(new Date());
     base.weekly = sanitizeWeekly(data && data.weekly, weekStart, seventhDay);
     base.history = sanitizeHistory(data && data.history);
+    base.theme = validThemeId(data && data.theme) ? data.theme : DEFAULT_THEME;
     if (!data || typeof data !== 'object') return base;
 
     const statsIn = data.stats && typeof data.stats === 'object' ? data.stats : {};
@@ -297,6 +337,7 @@
       hintsUsed: hintsUsed,
       weekly: base.weekly,
       history: base.history,
+      theme: base.theme,
       muted: base.muted
     };
   }
@@ -338,6 +379,9 @@
   const soundBtn = $('soundBtn');
   const helpBtn = $('helpBtn');
   const calendarBtn = $('calendarBtn');
+  const themeBtn = $('themeBtn');
+  const themeBtnIcon = $('themeBtnIcon');
+  const themeBtnSwatch = $('themeBtnSwatch');
 
   const puzzleModal = $('puzzleModal');
   const puzzleSheet = $('puzzleSheet');
@@ -373,6 +417,12 @@
   const calGrid = $('calGrid');
   const calClose = $('calClose');
   const calDone = $('calDone');
+
+  const themeModal = $('themeModal');
+  const themeSheet = themeModal.querySelector('.theme-sheet');
+  const themeList = $('themeList');
+  const themeClose = $('themeClose');
+  const themeDone = $('themeDone');
 
   const wallComplete = $('wallComplete');
   const wcIcon = $('wcIcon');
@@ -981,6 +1031,8 @@
   }
 
   function renderAll() {
+    applyTheme();
+    renderThemeButton();
     renderSoundButton();
     if (practiceMode) {
       weeklyBar.hidden = true;
@@ -1114,6 +1166,7 @@
         bonusBricks: new Array(BRICKS_PER_WALL).fill(false)
       },
       history: {},
+      theme: validThemeId(savedDailyState.theme) ? savedDailyState.theme : DEFAULT_THEME,
       muted: savedDailyState.muted
     };
 
@@ -1149,6 +1202,78 @@
     if (!dateKey || dateKey >= todayKey()) return;
     if (activeModal && activeModal.name === 'calendar') closeActiveModal(false);
     startPractice(dateKey);
+  }
+
+  /* ------------------------------------------------------------------------
+     Wall themes
+     ------------------------------------------------------------------------ */
+
+  function applyTheme() {
+    const id = validThemeId(state.theme) ? state.theme : DEFAULT_THEME;
+    document.documentElement.setAttribute('data-theme', id);
+  }
+
+  function renderThemeButton() {
+    const theme = themeById(validThemeId(state.theme) ? state.theme : DEFAULT_THEME);
+    if (themeBtnSwatch) {
+      themeBtnSwatch.style.background = 'linear-gradient(145deg, ' + theme.preview.brickA + ', ' + theme.preview.brickB + ')';
+      themeBtnSwatch.style.boxShadow = 'inset 0 0 0 1px ' + theme.preview.trim + ', 0 2px 5px rgba(0, 0, 0, 0.3)';
+    }
+    themeBtn.setAttribute('aria-label', 'Choose wall theme. Current: ' + theme.name);
+    themeBtn.setAttribute('title', 'Wall theme: ' + theme.name);
+  }
+
+  function renderThemePicker() {
+    const current = validThemeId(state.theme) ? state.theme : DEFAULT_THEME;
+    themeList.innerHTML = THEMES.map(function (theme) {
+      const selected = theme.id === current;
+      const p = theme.preview;
+      return (
+        '<button type="button" class="theme-option' + (selected ? ' selected' : '') + '" data-theme-option="' + theme.id + '" aria-pressed="' + (selected ? 'true' : 'false') + '">' +
+          '<span class="theme-preview" style="--p-wall-a:' + p.wallA + ';--p-wall-b:' + p.wallB + ';--p-brick-a:' + p.brickA + ';--p-brick-b:' + p.brickB + ';--p-trim:' + p.trim + ';" aria-hidden="true">' +
+            '<i></i><i></i><i></i><i></i>' +
+          '</span>' +
+          '<span class="theme-copy">' +
+            '<strong>' + theme.name + '</strong>' +
+            '<span>' + theme.blurb + '</span>' +
+          '</span>' +
+          '<span class="theme-check" aria-hidden="true">' + PW.icon('check') + '</span>' +
+        '</button>'
+      );
+    }).join('');
+  }
+
+  function updateThemeSelection() {
+    const current = validThemeId(state.theme) ? state.theme : DEFAULT_THEME;
+    const options = themeList.querySelectorAll('[data-theme-option]');
+    for (let i = 0; i < options.length; i++) {
+      const selected = options[i].dataset.themeOption === current;
+      options[i].classList.toggle('selected', selected);
+      options[i].setAttribute('aria-pressed', selected ? 'true' : 'false');
+    }
+  }
+
+  function setTheme(id) {
+    if (!validThemeId(id)) return;
+    state.theme = id;
+    if (practiceMode && savedDailyState) savedDailyState.theme = id;
+    saveState();
+    applyTheme();
+    renderThemeButton();
+    updateThemeSelection();
+    playSfx('select');
+    announce('Wall theme set to ' + themeById(id).name + '.');
+  }
+
+  function openThemePicker() {
+    if (activeModal) return;
+    renderThemePicker();
+    openModal(themeModal, 'theme', themeBtn);
+  }
+
+  function closeThemePicker() {
+    if (!activeModal || activeModal.name !== 'theme') return;
+    closeActiveModal(true);
   }
 
   /* ------------------------------------------------------------------------
@@ -1669,6 +1794,16 @@
     if (dayBtn) choosePracticeDay(dayBtn.dataset.practiceDate);
   });
 
+  // Theme picker modal.
+  themeBtn.addEventListener('click', openThemePicker);
+  themeClose.addEventListener('click', closeThemePicker);
+  themeDone.addEventListener('click', closeThemePicker);
+  themeModal.querySelector('.modal-backdrop').addEventListener('click', closeThemePicker);
+  themeList.addEventListener('click', function (event) {
+    const option = event.target.closest('[data-theme-option]');
+    if (option) setTheme(option.dataset.themeOption);
+  });
+
   dailyBar.addEventListener('click', function (event) {
     if (event.target.closest('[data-exit-practice]')) exitPractice();
   });
@@ -1693,6 +1828,7 @@
       if (activeModal.name === 'puzzle') closePuzzleModal(false);
       else if (activeModal.name === 'help') closeHelp();
       else if (activeModal.name === 'calendar') closeCalendar();
+      else if (activeModal.name === 'theme') closeThemePicker();
       else if (activeModal.name === 'celebrate') dismissCelebration();
       return;
     }
@@ -1743,6 +1879,7 @@
 
     const stats = state.stats;
     const muted = state.muted;
+    const theme = validThemeId(state.theme) ? state.theme : DEFAULT_THEME;
     const history = sanitizeHistory(state.history);
     if (state.date) {
       history[state.date] = Math.min(WALL_COUNT, Math.max(Number(history[state.date]) || 0, countBrokenWalls(state.walls)));
@@ -1757,6 +1894,7 @@
     state = freshDay(newKey);
     state.stats = stats;
     state.muted = muted;
+    state.theme = theme;
     state.weekly = weekly;
     state.history = history;
     puzzleCache.clear();
@@ -1800,6 +1938,8 @@
   function init() {
     calendarBtn.innerHTML = PW.icon('calendar');
     calClose.innerHTML = PW.icon('close');
+    themeBtnIcon.innerHTML = PW.icon('roller');
+    themeClose.innerHTML = PW.icon('close');
     helpBtn.innerHTML = PW.icon('help');
     pzClose.innerHTML = PW.icon('close');
     helpClose.innerHTML = PW.icon('close');
