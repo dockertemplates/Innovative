@@ -53,7 +53,7 @@ The bonus wall saves its own seven bricks, has its own free hint, and resets wit
 - **Weekly tracking:** Daily wall completions increment the week's count. The week starts on Monday, the seventh day is Sunday, and the weekly record resets on Monday. Bonus progress and the bonus wall's free hint are stored in the same weekly record.
 - **Daily history & practice:** A per-date history records how many daily walls were broken each day, feeding the calendar's completion marks. Practice runs in a temporary copy of the game using the chosen past date's seeds; time spent there is not written to the daily save, so today's progress, streak and totals stay as they were.
 - **Saving:** Progress is kept in `localStorage` under `puzzle-walls-v1`; streaks, all-time brick counts, muted state and the chosen wall theme carry across days.
-- **No network:** Icons, sounds (Web Audio) and visuals are made in the browser. Nothing is fetched.
+- **No network:** Icons, sound effects, music and visuals are made in the browser. Nothing is fetched. Each of the seven puzzles has its own tense, cinematic soundtrack and the cues for correct, wrong, hint, smash and victory moments are distinct.
 
 ## Files
 

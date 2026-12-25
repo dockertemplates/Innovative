@@ -532,6 +532,120 @@
      Sound: tiny Web Audio synth, no audio files
      ------------------------------------------------------------------------ */
 
+  // One tense procedural soundtrack per puzzle type. Patterns are 16-step
+  // loops written in groups of four: digits are scale degrees, '.' is a rest,
+  // and percussion uses k (heartbeat thump), t (tick), s (brush) and m (ping).
+  const MUSIC_TRACKS = {
+    sudoku: {
+      bpm: 96,
+      root: 130.81,
+      scale: [0, 2, 3, 5, 7, 8, 10],
+      bass: '0..0 0..0 0..3 0.0.',
+      bassType: 'triangle', bassVol: 0.03, bassLen: 1.1,
+      lead: '.... 4... 3... 2...',
+      leadType: 'sine', leadVol: 0.028, leadLen: 2.4,
+      arp: '..2. ..4. ..6. ..4.',
+      arpType: 'triangle', arpVol: 0.012, arpLen: 0.9,
+      perc: 't.t. t.t. t.t. t.t.',
+      percVol: 0.03,
+      pad: [0], padType: 'sine', padVol: 0.016
+    },
+    lights: {
+      bpm: 88,
+      root: 110,
+      scale: [0, 1, 3, 5, 6, 8, 10],
+      bass: '0... 0.0. 0... 0.1.',
+      bassType: 'sawtooth', bassVol: 0.024, bassLen: 0.8, bassFilter: 340, bassQ: 3,
+      lead: '..4. ..3. ..5. ..4.',
+      leadType: 'triangle', leadVol: 0.024, leadLen: 2.0,
+      arp: '.6.. ..2. .... 6..4',
+      arpType: 'sine', arpVol: 0.015, arpLen: 0.7,
+      perc: 't..t t... t.t. ..t.',
+      percVol: 0.028,
+      pad: [0, 4], padType: 'sawtooth', padVol: 0.016, padFilter: 420
+    },
+    code: {
+      bpm: 112,
+      root: 98,
+      scale: [0, 2, 3, 5, 7, 8, 11],
+      bass: '0..0 3..2 0..0 4..3',
+      bassType: 'triangle', bassVol: 0.034, bassLen: 0.85,
+      lead: '.... 4.3. .... 5.4.',
+      leadType: 'triangle', leadVol: 0.024, leadLen: 1.5,
+      arp: '.1.. ..3. .2.. ..4.',
+      arpType: 'sine', arpVol: 0.012, arpLen: 0.7,
+      perc: 'k.t. t.t. t.t. t.t.',
+      percVol: 0.03,
+      pad: [0, 2], padType: 'sine', padVol: 0.014
+    },
+    mines: {
+      bpm: 76,
+      root: 82.41,
+      scale: [0, 1, 3, 5, 7, 8, 10],
+      bass: '0... .... 0... ..1.',
+      bassType: 'sine', bassVol: 0.045, bassLen: 2.5,
+      lead: '.... ..6. .... ..4.',
+      leadType: 'sine', leadVol: 0.022, leadLen: 3.0,
+      arp: '.... .2.. .... .1..',
+      arpType: 'sine', arpVol: 0.012, arpLen: 1.0,
+      perc: 'k.k. .... k.k. ....',
+      percVol: 0.04,
+      pad: [0, 1], padType: 'sine', padVol: 0.014
+    },
+    domino: {
+      bpm: 100,
+      root: 146.83,
+      scale: [0, 2, 3, 5, 7, 9, 10],
+      bass: '..0. ..0. ..3. ..2.',
+      bassType: 'triangle', bassVol: 0.03, bassLen: 0.9,
+      lead: '.... 4... 5... 4...',
+      leadType: 'sine', leadVol: 0.022, leadLen: 1.8,
+      arp: '2.4. 6.4. 2.4. 5.4.',
+      arpType: 'triangle', arpVol: 0.016, arpLen: 0.95,
+      perc: 't.t. .t.. t.t. .t..',
+      percVol: 0.026,
+      pad: [0, 2], padType: 'sine', padVol: 0.013
+    },
+    slide: {
+      bpm: 104,
+      root: 123.47,
+      scale: [0, 1, 3, 5, 6, 8, 9],
+      bass: '0.0. ..0. 0.0. ..4.',
+      bassType: 'square', bassVol: 0.02, bassLen: 0.75, bassFilter: 260, bassQ: 2,
+      lead: '.5.. ..4. .3.. ..5.',
+      leadType: 'sine', leadVol: 0.024, leadLen: 2.0,
+      arp: '.6.4 .6.4 .5.3 .5.3',
+      arpType: 'sine', arpVol: 0.016, arpLen: 0.65,
+      perc: '..t. t... ..t. t...',
+      percVol: 0.028,
+      pad: [0, 4], padType: 'sine', padVol: 0.015
+    },
+    pipes: {
+      bpm: 104,
+      root: 103.83,
+      scale: [0, 2, 3, 5, 7, 8, 10],
+      bass: '0.0. 0.0. 0.3. 0.1.',
+      bassType: 'sawtooth', bassVol: 0.024, bassLen: 0.7, bassFilter: 380, bassQ: 3,
+      lead: '4... ..5. 4... ..2.',
+      leadType: 'triangle', leadVol: 0.024, leadLen: 1.7,
+      arp: '..6. 2... ..6. 4...',
+      arpType: 'square', arpVol: 0.009, arpLen: 0.55,
+      perc: 't.t. t.t. t.t. tt..',
+      percVol: 0.03,
+      pad: [0, 4], padType: 'sawtooth', padVol: 0.014, padFilter: 460
+    }
+  };
+
+  Object.keys(MUSIC_TRACKS).forEach(function (key) {
+    const track = MUSIC_TRACKS[key];
+    ['bass', 'lead', 'arp', 'perc'].forEach(function (layer) {
+      if (track[layer]) track[layer] = track[layer].replace(/\s+/g, '');
+    });
+  });
+
+  let musicSession = null;
+  let musicNoiseBuffer = null;
+
   function getAudio() {
     if (state.muted) return null;
     try {
@@ -564,7 +678,7 @@
         osc.frequency.exponentialRampToValueAtTime(Math.max(1, endFreq), start + duration);
       }
       gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.exponentialRampToValueAtTime(volume || 0.04, start + 0.012);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, volume || 0.04), start + 0.012);
       gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
       osc.connect(gain);
       gain.connect(ctx.destination);
@@ -572,7 +686,8 @@
       osc.stop(start + duration + 0.03);
     }
 
-    function noise(duration, volume) {
+    function noise(duration, volume, delay, filterFreq, filterType) {
+      const start = ctx.currentTime + (delay || 0);
       const length = Math.max(1, Math.floor(ctx.sampleRate * duration));
       const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
       const data = buffer.getChannelData(0);
@@ -582,56 +697,78 @@
       const src = ctx.createBufferSource();
       src.buffer = buffer;
       const gain = ctx.createGain();
-      gain.gain.setValueAtTime(volume || 0.04, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + duration);
-      src.connect(gain);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, volume || 0.04), start + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+      let tail = src;
+      if (filterFreq) {
+        const filter = ctx.createBiquadFilter();
+        filter.type = filterType || 'lowpass';
+        filter.frequency.setValueAtTime(filterFreq, start);
+        filter.Q.setValueAtTime(0.7, start);
+        src.connect(filter);
+        tail = filter;
+      }
+      tail.connect(gain);
       gain.connect(ctx.destination);
-      src.start();
+      src.start(start);
     }
 
     try {
       switch (name) {
         case 'tap':
-          tone(250, 0, 0.055, 'triangle', 0.032, 170);
+          tone(230, 0, 0.05, 'triangle', 0.03, 150);
+          noise(0.025, 0.012, 0, 1800, 'highpass');
           break;
         case 'select':
-          tone(390, 0, 0.045, 'sine', 0.024, 450);
+          tone(420, 0, 0.05, 'sine', 0.024, 500);
           break;
         case 'open':
-          tone(300, 0, 0.08, 'triangle', 0.03, 430);
+          noise(0.18, 0.018, 0, 700, 'bandpass');
+          tone(185, 0, 0.16, 'sawtooth', 0.016, 250);
+          tone(261.63, 0.07, 0.24, 'sine', 0.022, 329.63);
           break;
         case 'erase':
-          tone(210, 0, 0.055, 'triangle', 0.028, 150);
+          tone(210, 0, 0.055, 'triangle', 0.026, 150);
+          noise(0.03, 0.01, 0, 1200, 'highpass');
           break;
         case 'hint':
-          tone(587.33, 0, 0.085, 'sine', 0.03);
-          tone(880, 0.075, 0.13, 'sine', 0.032);
+          tone(440, 0, 0.15, 'sine', 0.03);
+          tone(622.25, 0.09, 0.26, 'sine', 0.028);
+          tone(880, 0.18, 0.32, 'sine', 0.014);
           break;
         case 'good':
-          tone(523.25, 0, 0.1, 'sine', 0.045);
-          tone(659.25, 0.075, 0.14, 'sine', 0.045);
+          tone(523.25, 0, 0.1, 'sine', 0.042);
+          tone(622.25, 0.065, 0.14, 'sine', 0.04);
           break;
         case 'solve':
-          [523.25, 659.25, 783.99, 1046.5].forEach(function (freq, i) {
-            tone(freq, i * 0.075, 0.17, 'triangle', 0.048);
+          [392, 523.25, 659.25, 783.99].forEach(function (freq, i) {
+            tone(freq, i * 0.07, 0.22, 'triangle', 0.044);
           });
+          tone(98, 0, 0.22, 'sine', 0.035, 65);
           break;
         case 'fail':
-          tone(180, 0, 0.17, 'sawtooth', 0.03, 110);
+          tone(155.56, 0, 0.19, 'sawtooth', 0.028, 110);
+          tone(146.83, 0, 0.17, 'square', 0.012);
+          noise(0.13, 0.018, 0, 420, 'lowpass');
           break;
         case 'break':
-          noise(0.18, 0.045);
-          tone(95, 0, 0.18, 'triangle', 0.055, 55);
+          noise(0.24, 0.05, 0, 1300, 'lowpass');
+          noise(0.09, 0.018, 0.02, 2800, 'highpass');
+          tone(105, 0, 0.2, 'triangle', 0.055, 46);
           break;
         case 'wall':
-          [392, 523.25, 659.25, 783.99].forEach(function (freq, i) {
-            tone(freq, i * 0.09, 0.28, 'triangle', 0.052);
+          tone(55, 0, 0.3, 'sine', 0.05, 36);
+          noise(0.3, 0.03, 0, 900, 'lowpass');
+          [220, 261.63, 329.63, 440].forEach(function (freq, i) {
+            tone(freq, i * 0.085, 0.3, 'triangle', 0.046);
           });
-          noise(0.26, 0.032);
           break;
         case 'victory':
-          [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach(function (freq, i) {
-            tone(freq, i * 0.085, 0.34, 'triangle', 0.052);
+          tone(55, 0, 0.36, 'sine', 0.05, 36);
+          noise(0.34, 0.028, 0, 900, 'lowpass');
+          [293.66, 349.23, 440, 587.33, 698.46].forEach(function (freq, i) {
+            tone(freq, i * 0.09, 0.36, 'triangle', 0.046);
           });
           break;
         default:
@@ -640,6 +777,331 @@
     } catch (err) {
       /* sound is optional */
     }
+  }
+
+  /* ------------------------------------------------------------------------
+     Puzzle music: a tense procedural loop per puzzle type
+     ------------------------------------------------------------------------ */
+
+  function getMusicNoise(ctx) {
+    if (musicNoiseBuffer && musicNoiseBuffer.sampleRate === ctx.sampleRate) return musicNoiseBuffer;
+    const length = Math.max(1, Math.floor(ctx.sampleRate));
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1;
+    musicNoiseBuffer = buffer;
+    return buffer;
+  }
+
+  function trackPatternChar(pattern, step) {
+    if (!pattern) return '.';
+    return pattern.charAt(step % pattern.length);
+  }
+
+  function trackNoteFreq(track, degreeToken, octaveMul) {
+    const degree = parseInt(degreeToken, 10);
+    if (!Number.isFinite(degree)) return 0;
+    const scale = track.scale || [0, 2, 3, 5, 7, 8, 10];
+    const semis = scale[((degree % scale.length) + scale.length) % scale.length];
+    return track.root * Math.pow(2, semis / 12) * octaveMul;
+  }
+
+  function trackSource(session, source) {
+    session.sources.push(source);
+    source.onended = function () {
+      const index = session.sources.indexOf(source);
+      if (index !== -1) session.sources.splice(index, 1);
+    };
+  }
+
+  function musicVoice(session, ctx, opts) {
+    const start = Math.max(opts.time, ctx.currentTime + 0.004);
+    const dur = Math.max(0.04, opts.dur);
+    const osc = ctx.createOscillator();
+    osc.type = opts.type || 'sine';
+    osc.frequency.setValueAtTime(Math.max(1, opts.freq), start);
+    if (opts.endFreq) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(1, opts.endFreq), start + dur);
+    }
+    if (opts.detune) osc.detune.setValueAtTime(opts.detune, start);
+
+    const gain = ctx.createGain();
+    const peak = Math.max(0.0002, opts.vol || 0.02);
+    const attack = Math.min(opts.attack == null ? 0.012 : opts.attack, dur * 0.4);
+    const release = Math.min(opts.release == null ? 0.05 : opts.release, dur * 0.5);
+    try {
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + Math.max(0.005, attack));
+      if (opts.sustain) {
+        const holdEnd = start + Math.max(attack + 0.01, dur - release);
+        gain.gain.setValueAtTime(peak, holdEnd);
+        gain.gain.exponentialRampToValueAtTime(0.0001, holdEnd + release);
+      } else {
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+      }
+    } catch (err) {
+      gain.gain.value = peak;
+    }
+
+    let tail = osc;
+    if (opts.filter) {
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(opts.filter, start);
+      filter.Q.setValueAtTime(opts.q || 1, start);
+      osc.connect(filter);
+      tail = filter;
+    }
+    tail.connect(gain);
+    gain.connect(session.gain);
+    trackSource(session, osc);
+    osc.start(start);
+    osc.stop(start + dur + 0.08);
+  }
+
+  function musicNoise(session, ctx, opts) {
+    const start = Math.max(opts.time, ctx.currentTime + 0.004);
+    const dur = Math.max(0.02, opts.dur);
+    const src = ctx.createBufferSource();
+    src.buffer = getMusicNoise(ctx);
+    const gain = ctx.createGain();
+    const peak = Math.max(0.0002, opts.vol || 0.02);
+    try {
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+    } catch (err) {
+      gain.gain.value = peak;
+    }
+    let tail = src;
+    if (opts.filter) {
+      const filter = ctx.createBiquadFilter();
+      filter.type = opts.filterType || 'bandpass';
+      filter.frequency.setValueAtTime(opts.filter, start);
+      filter.Q.setValueAtTime(opts.q || 0.8, start);
+      src.connect(filter);
+      tail = filter;
+    }
+    tail.connect(gain);
+    gain.connect(session.gain);
+    trackSource(session, src);
+    src.start(start, Math.random() * 0.4);
+    src.stop(start + dur + 0.05);
+  }
+
+  function scheduleMusicStep(session, ctx, step, time, stepDur) {
+    const track = session.track;
+
+    const bassChar = trackPatternChar(track.bass, step);
+    if (bassChar !== '.') {
+      const freq = trackNoteFreq(track, bassChar, 1);
+      if (freq) {
+        musicVoice(session, ctx, {
+          freq: freq,
+          time: time,
+          dur: stepDur * (track.bassLen || 1),
+          type: track.bassType || 'triangle',
+          vol: track.bassVol || 0.03,
+          attack: 0.012,
+          release: 0.04,
+          filter: track.bassFilter,
+          q: track.bassQ || 2.5
+        });
+      }
+    }
+
+    const leadChar = trackPatternChar(track.lead, step);
+    if (leadChar !== '.') {
+      const freq = trackNoteFreq(track, leadChar, 2);
+      if (freq) {
+        musicVoice(session, ctx, {
+          freq: freq,
+          time: time,
+          dur: stepDur * (track.leadLen || 2),
+          type: track.leadType || 'sine',
+          vol: track.leadVol || 0.024,
+          attack: 0.02,
+          release: 0.08
+        });
+      }
+    }
+
+    const arpChar = trackPatternChar(track.arp, step);
+    if (arpChar !== '.') {
+      const freq = trackNoteFreq(track, arpChar, 4);
+      if (freq) {
+        musicVoice(session, ctx, {
+          freq: freq,
+          time: time,
+          dur: stepDur * (track.arpLen || 0.8),
+          type: track.arpType || 'sine',
+          vol: track.arpVol || 0.014,
+          attack: 0.008,
+          release: 0.05
+        });
+      }
+    }
+
+    const percChar = trackPatternChar(track.perc, step);
+    const percVol = track.percVol || 0.03;
+    if (percChar === 'k') {
+      musicVoice(session, ctx, {
+        freq: 115,
+        endFreq: 44,
+        time: time,
+        dur: 0.26,
+        type: 'sine',
+        vol: percVol,
+        attack: 0.004,
+        release: 0.05
+      });
+    } else if (percChar === 't') {
+      musicNoise(session, ctx, {
+        time: time,
+        dur: 0.032,
+        vol: percVol * 0.5,
+        filter: 2200,
+        filterType: 'highpass',
+        q: 0.7
+      });
+      musicVoice(session, ctx, {
+        freq: 1700,
+        time: time,
+        dur: 0.028,
+        type: 'square',
+        vol: percVol * 0.3,
+        attack: 0.004,
+        release: 0.02
+      });
+    } else if (percChar === 's') {
+      musicNoise(session, ctx, {
+        time: time,
+        dur: 0.12,
+        vol: percVol * 0.85,
+        filter: 1700,
+        filterType: 'bandpass',
+        q: 0.9
+      });
+    } else if (percChar === 'm') {
+      musicVoice(session, ctx, {
+        freq: 1320,
+        time: time,
+        dur: 0.22,
+        type: 'sine',
+        vol: percVol * 0.6,
+        attack: 0.006,
+        release: 0.06
+      });
+      musicVoice(session, ctx, {
+        freq: 1975,
+        time: time,
+        dur: 0.15,
+        type: 'sine',
+        vol: percVol * 0.3,
+        attack: 0.006,
+        release: 0.05
+      });
+    }
+
+    if (step % 16 === 0 && track.pad && track.pad.length) {
+      const padDur = stepDur * 16 * (track.padBars || 1);
+      const padAttack = Math.min(0.85, padDur * 0.25);
+      const padRelease = Math.min(0.9, padDur * 0.3);
+      const split = Math.max(1, track.pad.length);
+      track.pad.forEach(function (degree, i) {
+        const freq = trackNoteFreq(track, String(degree), 1);
+        if (!freq) return;
+        musicVoice(session, ctx, {
+          freq: freq,
+          time: time,
+          dur: padDur,
+          type: track.padType || 'sine',
+          vol: (track.padVol || 0.015) / Math.sqrt(split),
+          attack: padAttack,
+          release: padRelease,
+          sustain: true,
+          filter: track.padFilter,
+          q: 1.2,
+          detune: i === 0 ? -5 : 6
+        });
+      });
+    }
+  }
+
+  function pumpMusic(session) {
+    if (!audioCtx || musicSession !== session) return;
+    const ctx = audioCtx;
+    const now = ctx.currentTime;
+    if (session.nextTime < now - 0.08) session.nextTime = now + 0.04;
+    const stepDur = 60 / session.track.bpm / 4;
+    let guard = 0;
+    while (session.nextTime < now + 0.24 && guard < 8) {
+      scheduleMusicStep(session, ctx, session.step, session.nextTime, stepDur);
+      session.step = (session.step + 1) % 16;
+      session.nextTime += stepDur;
+      guard++;
+    }
+  }
+
+  function stopPuzzleMusic(fade) {
+    const session = musicSession;
+    if (!session) return;
+    musicSession = null;
+    if (session.timer) {
+      window.clearInterval(session.timer);
+      session.timer = null;
+    }
+    const wait = typeof fade === 'number' ? fade : 0.25;
+    const ctx = audioCtx;
+    if (ctx) {
+      const now = ctx.currentTime;
+      try {
+        session.gain.gain.cancelScheduledValues(now);
+        session.gain.gain.setValueAtTime(Math.max(0.0001, session.gain.gain.value), now);
+        session.gain.gain.exponentialRampToValueAtTime(0.0001, now + wait);
+      } catch (err) {
+        /* gain fade is optional */
+      }
+    }
+    window.setTimeout(function () {
+      session.sources.slice().forEach(function (node) {
+        try { node.stop(); } catch (err) { /* already ended */ }
+        try { node.disconnect(); } catch (err) { /* already gone */ }
+      });
+      session.sources = [];
+      try { session.gain.disconnect(); } catch (err) { /* already gone */ }
+    }, Math.ceil((wait + 0.18) * 1000));
+  }
+
+  function startPuzzleMusic(type) {
+    if (state.muted) return;
+    const track = MUSIC_TRACKS[type];
+    if (!track) return;
+    if (musicSession && musicSession.type === type) return;
+    stopPuzzleMusic(0.18);
+    const ctx = getAudio();
+    if (!ctx) return;
+    const gain = ctx.createGain();
+    const now = ctx.currentTime;
+    try {
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.75, now + 0.9);
+    } catch (err) {
+      gain.gain.value = 0.75;
+    }
+    gain.connect(ctx.destination);
+    const session = {
+      type: type,
+      track: track,
+      gain: gain,
+      step: 0,
+      nextTime: now + 0.06,
+      timer: null,
+      sources: []
+    };
+    musicSession = session;
+    session.timer = window.setInterval(function () { pumpMusic(session); }, 60);
+    pumpMusic(session);
   }
 
   /* ------------------------------------------------------------------------
@@ -1309,6 +1771,7 @@
     activeModal = null;
 
     if (info.name === 'puzzle') {
+      stopPuzzleMusic(0.22);
       currentBrick = null;
       pzBody.replaceChildren();
       pzStage.classList.remove('is-won');
@@ -1473,6 +1936,7 @@
 
     openModal(puzzleModal, 'puzzle', findBrickEl(wallIndex, brickIndex));
     playSfx('open');
+    startPuzzleMusic(type);
   }
 
   function closePuzzleModal(fromWin) {
@@ -1530,6 +1994,7 @@
     const meta = PW.PUZZLES[cb.type];
     const solvedNow = solvedInWall(cb.wallIndex);
     showPuzzleSuccess(meta, solvedNow);
+    stopPuzzleMusic(0.35);
     playSfx('solve');
     renderDailyBar();
     renderWeeklyBar();
@@ -1911,9 +2376,14 @@
     if (practiceMode && savedDailyState) savedDailyState.muted = muted;
     saveState();
     renderSoundButton();
-    if (!muted) {
+    if (muted) {
+      stopPuzzleMusic(0.1);
+    } else {
       getAudio();
       playSfx('good');
+      if (activeModal && activeModal.name === 'puzzle' && currentBrick) {
+        startPuzzleMusic(currentBrick.type);
+      }
     }
   });
 
@@ -2024,7 +2494,18 @@
   }
 
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) tick();
+    if (document.hidden) {
+      stopPuzzleMusic(0.15);
+    } else {
+      tick();
+      if (activeModal && activeModal.name === 'puzzle' && currentBrick && !state.muted) {
+        startPuzzleMusic(currentBrick.type);
+      }
+    }
+  });
+
+  window.addEventListener('pagehide', function () {
+    stopPuzzleMusic(0.05);
   });
 
   /* ------------------------------------------------------------------------
