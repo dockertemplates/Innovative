@@ -56,11 +56,18 @@
         <span class="footer-dot" aria-hidden="true"></span>
         <span>Fresh walls in <strong class="js-countdown">--:--:--</strong></span>
       </div>
-      <button class="theme-btn" id="themeBtn" type="button" aria-label="Choose wall theme" aria-haspopup="dialog">
-        <span class="theme-btn-icon" id="themeBtnIcon" aria-hidden="true"></span>
-        <span>Theme</span>
-        <span class="theme-btn-swatch" id="themeBtnSwatch" aria-hidden="true"></span>
-      </button>
+      <div class="footer-actions">
+        <button class="account-btn" id="accountBtn" type="button" aria-label="Sign in to save progress across devices" aria-haspopup="dialog">
+          <span class="account-btn-icon" id="accountBtnIcon" aria-hidden="true"></span>
+          <span id="accountBtnLabel">Sign in</span>
+          <span class="account-btn-dot" id="accountBtnDot" aria-hidden="true" hidden></span>
+        </button>
+        <button class="theme-btn" id="themeBtn" type="button" aria-label="Choose wall theme" aria-haspopup="dialog">
+          <span class="theme-btn-icon" id="themeBtnIcon" aria-hidden="true"></span>
+          <span>Theme</span>
+          <span class="theme-btn-swatch" id="themeBtnSwatch" aria-hidden="true"></span>
+        </button>
+      </div>
     </footer>
   </div>
 
@@ -180,6 +187,22 @@
     </section>
   </div>
 
+  <!-- Account: sign in & cloud save -->
+  <div class="modal" id="accountModal" hidden>
+    <div class="modal-backdrop" data-close="account"></div>
+    <section class="account-sheet" role="dialog" aria-modal="true" aria-labelledby="accountTitle" tabindex="-1">
+      <header class="account-head">
+        <div>
+          <p class="eyebrow">Cloud save</p>
+          <h2 id="accountTitle">Account</h2>
+        </div>
+        <button class="icon-btn" id="accountClose" type="button" aria-label="Close account"></button>
+      </header>
+      <div class="account-body" id="accountBody"></div>
+      <footer class="account-foot" id="accountFoot"></footer>
+    </section>
+  </div>
+
   <!-- Wall complete celebration -->
   <div class="modal modal-celebrate" id="wallComplete" hidden>
     <div class="modal-backdrop" data-close="celebrate"></div>
@@ -202,6 +225,8 @@
   <div class="confetti-layer" id="confetti" aria-hidden="true"></div>
   <div class="sr-only" id="srAnnounce" aria-live="polite"></div>
 
+  <script src="config.js"></script>
+  <script src="vendor/supabase.min.js"></script>
   <script src="puzzles.js"></script>
   <script src="app.js"></script>
 </body>

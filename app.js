@@ -261,7 +261,8 @@
       weekly: freshWeekly(),
       history: {},
       theme: DEFAULT_THEME,
-      muted: false
+      muted: false,
+      updatedAt: 0
     };
   }
 
@@ -272,6 +273,8 @@
     base.weekly = sanitizeWeekly(data && data.weekly, weekStart, seventhDay);
     base.history = sanitizeHistory(data && data.history);
     base.theme = validThemeId(data && data.theme) ? data.theme : DEFAULT_THEME;
+    const updated = Number(data && data.updatedAt);
+    base.updatedAt = Number.isFinite(updated) ? Math.max(0, updated) : 0;
     if (!data || typeof data !== 'object') return base;
 
     const statsIn = data.stats && typeof data.stats === 'object' ? data.stats : {};
@@ -338,7 +341,8 @@
       weekly: base.weekly,
       history: base.history,
       theme: base.theme,
-      muted: base.muted
+      muted: base.muted,
+      updatedAt: base.updatedAt
     };
   }
 
@@ -355,11 +359,13 @@
   function saveState() {
     const target = practiceMode && savedDailyState ? savedDailyState : state;
     recordHistory(target);
+    target.updatedAt = Date.now();
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(target));
     } catch (err) {
       /* private mode or full storage: the game still works for this visit */
     }
+    scheduleCloudSave();
   }
 
   let state = loadState();
@@ -424,6 +430,16 @@
   const themeClose = $('themeClose');
   const themeDone = $('themeDone');
 
+  const accountBtn = $('accountBtn');
+  const accountBtnIcon = $('accountBtnIcon');
+  const accountBtnLabel = $('accountBtnLabel');
+  const accountBtnDot = $('accountBtnDot');
+  const accountModal = $('accountModal');
+  const accountSheet = accountModal.querySelector('.account-sheet');
+  const accountBody = $('accountBody');
+  const accountFoot = $('accountFoot');
+  const accountClose = $('accountClose');
+
   const wallComplete = $('wallComplete');
   const wcIcon = $('wcIcon');
   const wcEyebrow = $('wcEyebrow');
@@ -452,6 +468,22 @@
   let audioCtx = null;
   let practiceMode = false;
   let savedDailyState = null;
+  let pendingAuthError = null;
+
+  const cloud = {
+    client: null,
+    config: { url: '', key: '' },
+    session: null,
+    user: null,
+    providers: null,
+    loadedFor: null,
+    saveTimer: null,
+    syncing: false,
+    pending: false,
+    authCallback: false,
+    status: 'local',
+    message: ''
+  };
 
   /* ------------------------------------------------------------------------
      Small UI helpers
@@ -1033,6 +1065,7 @@
   function renderAll() {
     applyTheme();
     renderThemeButton();
+    renderAccountButton();
     renderSoundButton();
     if (practiceMode) {
       weeklyBar.hidden = true;
@@ -1167,7 +1200,8 @@
       },
       history: {},
       theme: validThemeId(savedDailyState.theme) ? savedDailyState.theme : DEFAULT_THEME,
-      muted: savedDailyState.muted
+      muted: savedDailyState.muted,
+      updatedAt: savedDailyState.updatedAt || 0
     };
 
     renderAll();
@@ -1274,6 +1308,546 @@
   function closeThemePicker() {
     if (!activeModal || activeModal.name !== 'theme') return;
     closeActiveModal(true);
+  }
+
+  /* ------------------------------------------------------------------------
+     Account: Google & email sign-in with cloud save (Supabase)
+     ------------------------------------------------------------------------ */
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
+      if (ch === '&') return '&amp;';
+      if (ch === '<') return '&lt;';
+      if (ch === '>') return '&gt;';
+      if (ch === '"') return '&quot;';
+      return '&#39;';
+    });
+  }
+
+  function googleIcon() {
+    return (
+      '<svg class="account-provider-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+        '<path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8z"/>' +
+        '<path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.9-3c-1.1.7-2.4 1.2-4 1.2-3.1 0-5.7-2.1-6.6-4.9H1.4v3.1A12 12 0 0 0 12 24z"/>' +
+        '<path fill="#FBBC05" d="M5.4 14.4A7.2 7.2 0 0 1 5 12c0-.8.1-1.6.4-2.4V6.5H1.4A12 12 0 0 0 0 12c0 1.9.5 3.8 1.4 5.5l4-3.1z"/>' +
+        '<path fill="#EA4335" d="M12 4.7c1.8 0 3.4.6 4.6 1.8l3.4-3.4A11.5 11.5 0 0 0 12 0 12 12 0 0 0 1.4 6.5l4 3.1C6.3 6.8 8.9 4.7 12 4.7z"/>' +
+      '</svg>'
+    );
+  }
+
+  function getAuthConfig() {
+    const cfg = window.PW_CONFIG || {};
+    return {
+      url: typeof cfg.supabaseUrl === 'string' ? cfg.supabaseUrl.trim().replace(/\/+$/, '') : '',
+      key: typeof cfg.supabaseAnonKey === 'string' ? cfg.supabaseAnonKey.trim() : ''
+    };
+  }
+
+  function friendlyAuthError(message) {
+    const msg = String(message || '').trim();
+    const lower = msg.toLowerCase();
+    if (!msg) return 'Something went wrong. Please try again.';
+    if (lower.indexOf('provider is not enabled') !== -1) {
+      return 'That sign-in method isn\'t enabled yet in Supabase.';
+    }
+    if (lower.indexOf('failed to fetch') !== -1 || lower.indexOf('networkerror') !== -1 || lower.indexOf('load failed') !== -1) {
+      return 'Could not reach the sign-in service. Check your connection and try again.';
+    }
+    if (lower.indexOf('invalid email') !== -1 || lower.indexOf('unable to validate email') !== -1) {
+      return 'Enter a valid email address.';
+    }
+    return msg;
+  }
+
+  function isSignedIn() {
+    return !!(cloud.client && cloud.session && cloud.session.user);
+  }
+
+  function initAuth() {
+    const cfg = getAuthConfig();
+    cloud.config = cfg;
+
+    if (!cfg.url || !cfg.key || !window.supabase || typeof window.supabase.createClient !== 'function') {
+      cloud.status = 'local';
+      renderAccountButton();
+      return;
+    }
+
+    // Read any auth redirect result before the client tidies the URL.
+    cloud.authCallback = /(?:^|[#?&])(access_token|code)=/.test(location.hash + location.search);
+    const hashParams = new URLSearchParams(location.hash.replace(/^#/, ''));
+    const queryParams = new URLSearchParams(location.search);
+    const redirectError = hashParams.get('error_description') || hashParams.get('error') ||
+      queryParams.get('error_description') || queryParams.get('error');
+    if (redirectError) pendingAuthError = redirectError;
+
+    try {
+      cloud.client = window.supabase.createClient(cfg.url, cfg.key, {
+        auth: {
+          flowType: 'implicit',
+          detectSessionInUrl: true,
+          persistSession: true,
+          autoRefreshToken: true
+        }
+      });
+    } catch (err) {
+      cloud.client = null;
+      cloud.status = 'local';
+      renderAccountButton();
+      return;
+    }
+
+    cloud.client.auth.onAuthStateChange(function (event, session) {
+      handleAuthEvent(event, session);
+    });
+
+    cloud.client.auth.getSession().then(function (result) {
+      const session = result && result.data ? result.data.session : null;
+      if (session && session.user) {
+        handleSignedIn(session);
+      } else {
+        cloud.session = null;
+        cloud.user = null;
+        cloud.loadedFor = null;
+        cloud.status = 'local';
+        renderAccountButton();
+        if (activeModal && activeModal.name === 'account') renderAccountModal();
+      }
+      if (pendingAuthError) {
+        toast(pendingAuthError);
+        pendingAuthError = null;
+      }
+    }).catch(function () {
+      cloud.status = 'local';
+      renderAccountButton();
+      if (pendingAuthError) {
+        toast(pendingAuthError);
+        pendingAuthError = null;
+      }
+    });
+
+    loadAuthProviders();
+  }
+
+  function loadAuthProviders() {
+    if (!cloud.client || !cloud.config.url) return;
+    fetch(cloud.config.url + '/auth/v1/settings', {
+      headers: { apikey: cloud.config.key }
+    }).then(function (res) {
+      if (!res.ok) return null;
+      return res.json();
+    }).then(function (data) {
+      if (!data) return;
+      cloud.providers = data && data.external ? data.external : null;
+      if (activeModal && activeModal.name === 'account') renderAccountModal();
+    }).catch(function () {
+      /* provider list is only a convenience; the buttons still work */
+    });
+  }
+
+  function handleAuthEvent(event, session) {
+    if (session && session.user) {
+      handleSignedIn(session);
+    } else if (event === 'SIGNED_OUT') {
+      handleSignedOut();
+    } else if (event === 'INITIAL_SESSION') {
+      cloud.session = null;
+      cloud.user = null;
+      cloud.loadedFor = null;
+      cloud.status = 'local';
+      renderAccountButton();
+    }
+  }
+
+  function handleSignedIn(session) {
+    if (!session || !session.user) return;
+    cloud.session = session;
+    cloud.user = session.user;
+    renderAccountButton();
+
+    if (cloud.loadedFor === session.user.id) {
+      if (activeModal && activeModal.name === 'account') renderAccountModal();
+      return;
+    }
+    cloud.loadedFor = session.user.id;
+
+    const remoteRaw = session.user.user_metadata ? session.user.user_metadata.puzzle_walls_v1 : null;
+    const target = practiceMode && savedDailyState ? savedDailyState : state;
+    const merged = (remoteRaw && typeof remoteRaw === 'object')
+      ? mergeStates(target, sanitizeState(remoteRaw, todayKey()))
+      : target;
+
+    if (practiceMode && savedDailyState) {
+      savedDailyState = merged;
+    } else {
+      state = merged;
+    }
+
+    cloud.status = 'synced';
+    cloud.message = '';
+    saveState();
+    renderAll();
+
+    if (cloud.authCallback) {
+      cloud.authCallback = false;
+      const email = session.user.email;
+      toast(email ? 'Signed in as ' + email + '. Progress synced.' : 'Signed in. Progress synced.');
+    }
+    if (activeModal && activeModal.name === 'account') renderAccountModal();
+  }
+
+  function handleSignedOut() {
+    if (cloud.saveTimer) {
+      window.clearTimeout(cloud.saveTimer);
+      cloud.saveTimer = null;
+    }
+    cloud.session = null;
+    cloud.user = null;
+    cloud.loadedFor = null;
+    cloud.pending = false;
+    cloud.syncing = false;
+    cloud.status = 'local';
+    cloud.message = '';
+    renderAccountButton();
+    if (activeModal && activeModal.name === 'account') renderAccountModal();
+  }
+
+  function mergeStates(a, b) {
+    if (!a) return b;
+    if (!b) return a;
+    const newer = (Number(b.updatedAt) || 0) > (Number(a.updatedAt) || 0) ? b : a;
+
+    const walls = defaultWalls();
+    for (let w = 0; w < WALL_COUNT; w++) {
+      for (let i = 0; i < BRICKS_PER_WALL; i++) {
+        const mine = a.walls && a.walls[w] ? !!a.walls[w][i] : false;
+        const theirs = b.walls && b.walls[w] ? !!b.walls[w][i] : false;
+        walls[w][i] = mine || theirs;
+      }
+    }
+
+    const hintsUsed = new Array(WALL_COUNT + 1).fill(0);
+    for (let w = 0; w < WALL_COUNT + 1; w++) {
+      const mine = a.hintsUsed && Number(a.hintsUsed[w]) ? Number(a.hintsUsed[w]) : 0;
+      const theirs = b.hintsUsed && Number(b.hintsUsed[w]) ? Number(b.hintsUsed[w]) : 0;
+      hintsUsed[w] = Math.min(HINTS_PER_WALL, Math.max(mine, theirs));
+    }
+
+    const statsA = a.stats || defaultStats();
+    const statsB = b.stats || defaultStats();
+    const lastA = statsA.lastSolvedDate || '';
+    const lastB = statsB.lastSolvedDate || '';
+    let lastSolvedDate = null;
+    let streak = 0;
+    if (lastA || lastB) {
+      if (lastA === lastB) {
+        lastSolvedDate = statsA.lastSolvedDate || statsB.lastSolvedDate;
+        streak = Math.max(statsA.streak || 0, statsB.streak || 0);
+      } else if (lastA > lastB) {
+        lastSolvedDate = statsA.lastSolvedDate;
+        streak = statsA.streak || 0;
+      } else {
+        lastSolvedDate = statsB.lastSolvedDate;
+        streak = statsB.streak || 0;
+      }
+    }
+    const stats = {
+      totalSolved: Math.max(Number(statsA.totalSolved) || 0, Number(statsB.totalSolved) || 0),
+      streak: streak,
+      lastSolvedDate: lastSolvedDate
+    };
+
+    let weekly;
+    const weeklyA = a.weekly;
+    const weeklyB = b.weekly;
+    if (weeklyA && weeklyB && weeklyA.weekStart === weeklyB.weekStart) {
+      const bonusBricks = new Array(BRICKS_PER_WALL).fill(false);
+      for (let i = 0; i < BRICKS_PER_WALL; i++) {
+        bonusBricks[i] = !!(weeklyA.bonusBricks && weeklyA.bonusBricks[i]) ||
+          !!(weeklyB.bonusBricks && weeklyB.bonusBricks[i]);
+      }
+      weekly = {
+        weekStart: weeklyA.weekStart,
+        wallsBroken: Math.max(Number(weeklyA.wallsBroken) || 0, Number(weeklyB.wallsBroken) || 0),
+        unlocked: !!(weeklyA.unlocked || weeklyB.unlocked),
+        bonusBricks: bonusBricks
+      };
+    } else if (weeklyA && weeklyB) {
+      weekly = weeklyA.weekStart >= weeklyB.weekStart ? weeklyA : weeklyB;
+    } else {
+      weekly = weeklyA || weeklyB || freshWeekly();
+    }
+
+    const history = {};
+    [a.history, b.history].forEach(function (src) {
+      if (!src || typeof src !== 'object') return;
+      Object.keys(src).forEach(function (key) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return;
+        const value = Math.min(WALL_COUNT, Math.max(0, Math.floor(Number(src[key]) || 0)));
+        history[key] = Math.max(Number(history[key]) || 0, value);
+      });
+    });
+
+    let activeWall = Number(newer.activeWall);
+    if (!Number.isInteger(activeWall) || activeWall < 0 || activeWall > BONUS_WALL_INDEX) activeWall = 0;
+    if (activeWall === BONUS_WALL_INDEX && !weekly.unlocked) activeWall = 0;
+
+    return {
+      date: todayKey(),
+      walls: walls,
+      activeWall: activeWall,
+      stats: stats,
+      hintsUsed: hintsUsed,
+      weekly: weekly,
+      history: history,
+      theme: validThemeId(newer.theme) ? newer.theme : DEFAULT_THEME,
+      muted: !!newer.muted,
+      updatedAt: Math.max(Number(a.updatedAt) || 0, Number(b.updatedAt) || 0)
+    };
+  }
+
+  function cloudSnapshot() {
+    const target = practiceMode && savedDailyState ? savedDailyState : state;
+    return JSON.parse(JSON.stringify(target));
+  }
+
+  function scheduleCloudSave() {
+    if (!cloud.client || !cloud.session) return;
+    cloud.pending = true;
+    if (cloud.saveTimer) window.clearTimeout(cloud.saveTimer);
+    cloud.saveTimer = window.setTimeout(function () {
+      cloud.saveTimer = null;
+      flushCloudSave(false);
+    }, 900);
+  }
+
+  function flushCloudSave(keepalive) {
+    if (!cloud.client || !cloud.session) return Promise.resolve();
+    if (cloud.syncing && !keepalive) return Promise.resolve();
+
+    if (cloud.saveTimer) {
+      window.clearTimeout(cloud.saveTimer);
+      cloud.saveTimer = null;
+    }
+
+    const snapshot = cloudSnapshot();
+    snapshot.updatedAt = Date.now();
+    cloud.pending = false;
+    cloud.syncing = true;
+
+    const headers = {
+      apikey: cloud.config.key,
+      Authorization: 'Bearer ' + cloud.session.access_token,
+      'Content-Type': 'application/json'
+    };
+
+    return fetch(cloud.config.url + '/auth/v1/user', {
+      method: 'PUT',
+      headers: headers,
+      body: JSON.stringify({ data: { puzzle_walls_v1: snapshot } }),
+      keepalive: !!keepalive
+    }).then(function (res) {
+      if (!res.ok) {
+        return res.json().catch(function () { return {}; }).then(function (data) {
+          const msg = data && (data.msg || data.message || data.error_description);
+          throw new Error(msg || 'Sync failed (' + res.status + ')');
+        });
+      }
+      return res.json().catch(function () { return null; });
+    }).then(function (user) {
+      if (user && user.user_metadata && cloud.user) {
+        cloud.user = Object.assign({}, cloud.user, { user_metadata: user.user_metadata });
+        if (cloud.session) {
+          cloud.session = Object.assign({}, cloud.session, { user: cloud.user });
+        }
+      }
+      cloud.status = 'synced';
+      cloud.message = '';
+    }).catch(function (err) {
+      cloud.status = 'error';
+      cloud.message = friendlyAuthError(err && err.message);
+    }).then(function () {
+      cloud.syncing = false;
+      if (cloud.pending && !cloud.saveTimer) scheduleCloudSave();
+      renderAccountButton();
+      if (activeModal && activeModal.name === 'account') renderAccountModal();
+    });
+  }
+
+  function renderAccountButton() {
+    if (!accountBtn) return;
+    const signed = isSignedIn();
+    accountBtn.classList.toggle('is-signed-in', signed);
+    if (accountBtnIcon) accountBtnIcon.innerHTML = PW.icon('user');
+    if (accountBtnLabel) accountBtnLabel.textContent = signed ? 'Account' : 'Sign in';
+    if (accountBtnDot) accountBtnDot.hidden = !signed;
+    if (signed) {
+      const email = cloud.user && cloud.user.email ? cloud.user.email : '';
+      accountBtn.setAttribute('aria-label', email ? 'Account: ' + email + '. Signed in.' : 'Account. Signed in.');
+      accountBtn.setAttribute('title', email ? 'Signed in as ' + email : 'Signed in');
+    } else {
+      accountBtn.setAttribute('aria-label', 'Sign in to save progress across devices');
+      accountBtn.setAttribute('title', 'Sign in');
+    }
+  }
+
+  function renderAccountModal() {
+    if (!accountBody || !accountFoot) return;
+    const signed = isSignedIn();
+    let bodyHtml = '';
+    let footHtml = '';
+
+    if (signed) {
+      const email = (cloud.user && cloud.user.email) || 'Signed in';
+      const initial = email.charAt(0).toUpperCase() || 'P';
+      let status = '';
+      if (cloud.status === 'error') {
+        status = '<p class="account-status is-error">' + escapeHtml(cloud.message || 'Sync failed') +
+          '. Your progress is still saved on this device.</p>';
+      } else if (cloud.syncing) {
+        status = '<p class="account-status">Syncing your progress…</p>';
+      } else {
+        status = '<p class="account-status is-ok">Progress syncs to your account across devices.</p>';
+      }
+      bodyHtml =
+        '<div class="account-user">' +
+          '<span class="account-avatar" aria-hidden="true">' + escapeHtml(initial) + '</span>' +
+          '<span class="account-user-copy">' +
+            '<strong>' + escapeHtml(email) + '</strong>' +
+            '<span>Signed in</span>' +
+          '</span>' +
+        '</div>' +
+        status +
+        '<p class="account-privacy">Only your sign-in email and game progress are stored.</p>';
+      footHtml =
+        '<button class="btn btn-ghost btn-wide" type="button" data-account-action="signout">' +
+          PW.icon('logout') + '<span>Sign out</span>' +
+        '</button>' +
+        '<button class="btn btn-primary btn-wide" type="button" data-account-action="done">Done</button>';
+    } else if (!cloud.client) {
+      bodyHtml =
+        '<p class="account-intro">Sign in to carry your walls, streak and history across devices.</p>' +
+        '<div class="account-note">' +
+          '<strong>Sign-in is not set up yet</strong>' +
+          '<span>Add a Supabase project URL and anon key to turn on Google and email sign-in.</span>' +
+        '</div>';
+      footHtml = '<button class="btn btn-primary btn-wide" type="button" data-account-action="done">Done</button>';
+    } else {
+      const googleOff = !!(cloud.providers && cloud.providers.google === false);
+      bodyHtml =
+        '<p class="account-intro">Sign in to keep your walls, streak and history on every device. Only your sign-in and game progress are saved.</p>';
+      if (!googleOff) {
+        bodyHtml +=
+          '<div class="account-providers">' +
+            '<button class="btn account-provider" type="button" data-account-action="google">' +
+              googleIcon() + '<span>Continue with Google</span>' +
+            '</button>' +
+          '</div>';
+      } else {
+        bodyHtml +=
+          '<div class="account-note">' +
+            '<strong>Google sign-in is not enabled yet</strong>' +
+            '<span>Turn it on in Supabase under Authentication → Providers → Google, or use an email link below.</span>' +
+          '</div>';
+      }
+      bodyHtml +=
+        '<form class="account-email" id="emailForm" novalidate>' +
+          '<label class="account-label" for="emailInput">Or get a sign-in link by email</label>' +
+          '<div class="account-email-row">' +
+            '<input class="account-input" id="emailInput" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="you@example.com" aria-describedby="accountMsg">' +
+            '<button class="btn btn-primary account-send" id="emailSend" type="submit">Email link</button>' +
+          '</div>' +
+          '<p class="account-msg" id="accountMsg" role="status" aria-live="polite"></p>' +
+        '</form>';
+      footHtml = '<button class="btn btn-primary btn-wide" type="button" data-account-action="done">Done</button>';
+    }
+
+    accountBody.innerHTML = bodyHtml;
+    accountFoot.innerHTML = footHtml;
+  }
+
+  function setAccountMsg(text, kind) {
+    const el = $('accountMsg');
+    if (!el) return;
+    el.textContent = text || '';
+    el.classList.toggle('is-error', kind === 'error');
+    el.classList.toggle('is-good', kind === 'good');
+  }
+
+  function openAccountModal() {
+    if (activeModal) return;
+    renderAccountModal();
+    openModal(accountModal, 'account', accountBtn);
+  }
+
+  function closeAccountModal() {
+    if (!activeModal || activeModal.name !== 'account') return;
+    closeActiveModal(true);
+  }
+
+  function signInWithGoogle() {
+    const googleBtn = accountModal.querySelector('[data-account-action="google"]');
+    if (!cloud.client) {
+      setAccountMsg('Sign-in is not set up yet.', 'error');
+      return;
+    }
+    if (googleBtn) googleBtn.disabled = true;
+    setAccountMsg('Opening Google…');
+    cloud.client.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: location.origin + location.pathname }
+    }).then(function (result) {
+      if (result && result.error) {
+        if (googleBtn) googleBtn.disabled = false;
+        setAccountMsg(friendlyAuthError(result.error.message), 'error');
+      }
+    }).catch(function (err) {
+      if (googleBtn) googleBtn.disabled = false;
+      setAccountMsg(friendlyAuthError(err && err.message), 'error');
+    });
+  }
+
+  function sendEmailLink(email) {
+    const sendBtn = $('emailSend');
+    if (!cloud.client) {
+      setAccountMsg('Sign-in is not set up yet.', 'error');
+      return;
+    }
+    const value = String(email || '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+      setAccountMsg('Enter a valid email address.', 'error');
+      return;
+    }
+    if (sendBtn) sendBtn.disabled = true;
+    setAccountMsg('Sending your sign-in link…');
+    cloud.client.auth.signInWithOtp({
+      email: value,
+      options: { emailRedirectTo: location.origin + location.pathname }
+    }).then(function (result) {
+      if (sendBtn) sendBtn.disabled = false;
+      if (result && result.error) {
+        setAccountMsg(friendlyAuthError(result.error.message), 'error');
+        return;
+      }
+      setAccountMsg('Check ' + value + ' for a sign-in link, then tap it on this device.', 'good');
+    }).catch(function (err) {
+      if (sendBtn) sendBtn.disabled = false;
+      setAccountMsg(friendlyAuthError(err && err.message), 'error');
+    });
+  }
+
+  function signOutAccount() {
+    if (!cloud.client) {
+      handleSignedOut();
+      return;
+    }
+    Promise.resolve(cloud.client.auth.signOut()).catch(function () {
+      /* signed out locally even if the network request fails */
+    }).then(function () {
+      handleSignedOut();
+      renderAccountModal();
+      toast('Signed out. Progress stays on this device.');
+    });
   }
 
   /* ------------------------------------------------------------------------
@@ -1804,6 +2378,26 @@
     if (option) setTheme(option.dataset.themeOption);
   });
 
+  // Account modal and cloud save.
+  accountBtn.addEventListener('click', openAccountModal);
+  accountClose.addEventListener('click', closeAccountModal);
+  accountModal.querySelector('.modal-backdrop').addEventListener('click', closeAccountModal);
+  accountModal.addEventListener('click', function (event) {
+    const action = event.target.closest('[data-account-action]');
+    if (!action) return;
+    const name = action.dataset.accountAction;
+    if (name === 'google') signInWithGoogle();
+    else if (name === 'signout') signOutAccount();
+    else if (name === 'done') closeAccountModal();
+  });
+  accountModal.addEventListener('submit', function (event) {
+    if (event.target && event.target.id === 'emailForm') {
+      event.preventDefault();
+      const input = $('emailInput');
+      sendEmailLink(input ? input.value : '');
+    }
+  });
+
   dailyBar.addEventListener('click', function (event) {
     if (event.target.closest('[data-exit-practice]')) exitPractice();
   });
@@ -1829,6 +2423,7 @@
       else if (activeModal.name === 'help') closeHelp();
       else if (activeModal.name === 'calendar') closeCalendar();
       else if (activeModal.name === 'theme') closeThemePicker();
+      else if (activeModal.name === 'account') closeAccountModal();
       else if (activeModal.name === 'celebrate') dismissCelebration();
       return;
     }
@@ -1928,7 +2523,27 @@
   }
 
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) tick();
+    if (document.hidden) {
+      if (cloud.client && cloud.session && cloud.pending) {
+        if (cloud.saveTimer) {
+          window.clearTimeout(cloud.saveTimer);
+          cloud.saveTimer = null;
+        }
+        flushCloudSave(true);
+      }
+    } else {
+      tick();
+    }
+  });
+
+  window.addEventListener('pagehide', function () {
+    if (cloud.client && cloud.session && cloud.pending) {
+      if (cloud.saveTimer) {
+        window.clearTimeout(cloud.saveTimer);
+        cloud.saveTimer = null;
+      }
+      flushCloudSave(true);
+    }
   });
 
   /* ------------------------------------------------------------------------
@@ -1940,6 +2555,8 @@
     calClose.innerHTML = PW.icon('close');
     themeBtnIcon.innerHTML = PW.icon('roller');
     themeClose.innerHTML = PW.icon('close');
+    accountBtnIcon.innerHTML = PW.icon('user');
+    accountClose.innerHTML = PW.icon('close');
     helpBtn.innerHTML = PW.icon('help');
     pzClose.innerHTML = PW.icon('close');
     helpClose.innerHTML = PW.icon('close');
@@ -1971,6 +2588,7 @@
       startNewDay(todayKey());
     }
 
+    initAuth();
     window.setInterval(tick, 1000);
   }
 

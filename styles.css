@@ -1242,14 +1242,24 @@ button:focus-visible,
 
 .footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px 10px;
   padding-top: 3px;
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.02em;
   color: var(--muted);
+}
+
+.footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
 }
 
 .footer-count {
@@ -1279,7 +1289,8 @@ button:focus-visible,
   animation: pulse 2.2s ease-in-out infinite;
 }
 
-.theme-btn {
+.theme-btn,
+.account-btn {
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
@@ -1296,17 +1307,20 @@ button:focus-visible,
   transition: transform 0.14s var(--ease-pop), color 0.14s, box-shadow 0.14s;
 }
 
-.theme-btn:hover {
+.theme-btn:hover,
+.account-btn:hover {
   color: var(--gold-bright);
   transform: translateY(-1px);
   box-shadow: inset 0 0 0 1px rgba(245, 193, 92, 0.45), 0 6px 14px rgba(0, 0, 0, 0.24);
 }
 
-.theme-btn:active {
+.theme-btn:active,
+.account-btn:active {
   transform: translateY(1px) scale(0.96);
 }
 
-.theme-btn-icon {
+.theme-btn-icon,
+.account-btn-icon {
   display: grid;
   place-items: center;
   flex: 0 0 auto;
@@ -1315,9 +1329,24 @@ button:focus-visible,
   color: var(--gold);
 }
 
-.theme-btn-icon .icon {
+.theme-btn-icon .icon,
+.account-btn-icon .icon {
   width: 17px;
   height: 17px;
+}
+
+.account-btn.is-signed-in {
+  color: var(--gold-bright);
+  box-shadow: inset 0 0 0 1px rgba(245, 193, 92, 0.42), 0 4px 10px rgba(0, 0, 0, 0.2);
+}
+
+.account-btn-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mint);
+  box-shadow: 0 0 8px rgba(88, 220, 194, 0.7);
 }
 
 .theme-btn-swatch {
@@ -1531,6 +1560,7 @@ button:focus-visible,
 .help-sheet,
 .calendar-sheet,
 .theme-sheet,
+.account-sheet,
 .celebrate-sheet {
   position: relative;
   z-index: 1;
@@ -1553,6 +1583,7 @@ button:focus-visible,
 .help-sheet::after,
 .calendar-sheet::after,
 .theme-sheet::after,
+.account-sheet::after,
 .celebrate-sheet::after {
   content: "";
   position: absolute;
@@ -1577,6 +1608,7 @@ button:focus-visible,
   .help-sheet,
   .calendar-sheet,
   .theme-sheet,
+  .account-sheet,
   .celebrate-sheet {
     max-height: min(88dvh, 820px);
     border-radius: 26px;
@@ -2340,6 +2372,253 @@ button.cal-day:active {
   padding: 11px 20px 16px;
   border-top: 1px solid var(--sheet-trim-soft);
   background: var(--sheet-foot);
+}
+
+/* ---------- Account modal ---------- */
+
+.account-sheet {
+  max-width: 460px;
+}
+
+.account-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 14px 6px 20px;
+}
+
+.account-head h2 {
+  margin-top: 2px;
+  font-family: var(--display);
+  font-size: clamp(1.45rem, 5.8vw, 1.8rem);
+  font-weight: 900;
+  line-height: 1.08;
+}
+
+.account-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 8px 20px 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.account-intro {
+  margin-bottom: 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-soft);
+}
+
+.account-note {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-soft);
+  border-radius: 13px;
+  background: rgba(245, 193, 92, 0.09);
+  box-shadow: inset 0 0 0 1px rgba(245, 193, 92, 0.24);
+}
+
+.account-note strong {
+  font-size: 12px;
+  color: var(--gold-bright);
+}
+
+.account-providers {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-bottom: 16px;
+}
+
+.account-provider {
+  width: 100%;
+  min-height: 46px;
+  gap: 10px;
+  padding: 0 16px;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #231a14;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #fbf7f1, #e9e1d6);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.6), 0 5px 14px rgba(0, 0, 0, 0.24);
+}
+
+.account-provider:hover:not(:disabled) {
+  filter: brightness(1.03);
+  transform: translateY(-1px);
+}
+
+.account-provider:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.account-provider-icon {
+  flex: 0 0 auto;
+  width: 19px;
+  height: 19px;
+}
+
+.account-email {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.account-label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.account-email-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.account-input {
+  flex: 1 1 180px;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+  border: 0;
+  border-radius: 13px;
+  background: rgba(0, 0, 0, 0.26);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.account-input::placeholder {
+  color: var(--muted);
+}
+
+.account-input:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--gold), 0 0 0 3px rgba(245, 193, 92, 0.14);
+}
+
+.account-send {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 13px;
+  border-radius: 13px;
+}
+
+.account-msg {
+  min-height: 17px;
+  margin-top: 1px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-soft);
+}
+
+.account-msg.is-error {
+  color: var(--danger);
+}
+
+.account-msg.is-good {
+  color: var(--mint);
+}
+
+.account-user {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, var(--tab-top), var(--tab-bottom));
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.account-avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 46px;
+  height: 46px;
+  font-family: var(--display);
+  font-size: 19px;
+  font-weight: 900;
+  color: #2b190c;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffe7b3, #f5c15c 60%, #c98a2e);
+  box-shadow: 0 0 0 4px rgba(245, 193, 92, 0.12), 0 6px 14px rgba(0, 0, 0, 0.25);
+}
+
+.account-user-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.account-user-copy strong {
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-user-copy span {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.account-status {
+  margin-top: 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-soft);
+}
+
+.account-status.is-ok {
+  color: var(--mint);
+}
+
+.account-status.is-error {
+  color: var(--danger);
+}
+
+.account-privacy {
+  margin-top: 10px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.account-foot {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 20px 16px;
+  border-top: 1px solid var(--sheet-trim-soft);
+  background: var(--sheet-foot);
+}
+
+.account-foot .btn {
+  gap: 8px;
+}
+
+.account-foot .icon {
+  width: 17px;
+  height: 17px;
 }
 
 /* ---------- Practice mode ---------- */
@@ -3782,11 +4061,16 @@ button.cal-day:active {
   }
 
   .footer {
-    gap: 8px;
+    gap: 6px 8px;
     font-size: 11px;
   }
 
-  .theme-btn {
+  .footer-actions {
+    gap: 6px;
+  }
+
+  .theme-btn,
+  .account-btn {
     min-height: 34px;
     gap: 5px;
     padding: 0 8px;
@@ -3840,6 +4124,7 @@ button.cal-day:active {
   .help-sheet,
   .calendar-sheet,
   .theme-sheet,
+  .account-sheet,
   .celebrate-sheet,
   .complete-card {
     animation: none !important;

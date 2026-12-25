@@ -4,7 +4,7 @@ A daily brick-breaking puzzle game. Each day gives you three walls, and every wa
 
 ## Play
 
-Open `index.html` in a browser, or press **Run** in FreeMilk. There is no build step and no dependencies.
+Open `index.html` in a browser, or press **Run** in FreeMilk. There is no build step and no npm dependencies; `server.js` is a tiny static server that also serves the Supabase auth settings.
 
 - Tap a brick to reveal its hidden puzzle.
 - Solve it to smash the brick. Closing a puzzle halfway keeps your progress for that visit.
@@ -14,6 +14,16 @@ Open `index.html` in a browser, or press **Run** in FreeMilk. There is no build 
 - **Weekly bonus:** The app tracks how many daily walls you break during the Monday–Sunday week. On Sunday — the seventh day — a bonus wall unlocks with seven harder versions of the same puzzle types. It has its own save slot and does not count toward the daily 21.
 - **Calendar practice:** The calendar button in the header shows the last fourteen days with three completion marks per day (one per wall broken). Tap any past day to replay its three walls as practice; practice uses that day's seeds and never changes today's progress, streak or all-time totals.
 - **Wall themes:** Tap **Theme** in the footer to pick a look — Terracotta, Midnight Blue, Mossy Stone or Candy Shop. The choice restyles the wall frame, bricks, page glow and puzzle-sheet trim, and is saved on the device.
+- **Account & cloud save:** Tap **Sign in** in the footer to sign in with Google or an email magic link. While signed in, your progress merges with and saves to your account so you can pick up on another device; signing out keeps the save on the device.
+
+## Cloud save setup (Supabase)
+
+Sign-in uses a free [Supabase](https://supabase.com/dashboard) project. It only stores the sign-in email and the game progress — no other personal info.
+
+1. Create a Supabase project, then open **Project Settings → API** and copy the **Project URL** and the **anon public** key into this app's `SUPABASE_URL` and `SUPABASE_ANON_KEY` keys.
+2. In **Authentication → URL Configuration**, set the Site URL to your game's address and add every address the game is opened from to **Redirect URLs** (for FreeMilk: `https://puzzle-walls-6sz5--preview.freemilk.app` and `https://puzzle-walls-6sz5.freemilk.app`).
+3. Email sign-in works out of the box. For Google, create a **Web application** OAuth client in the [Google Cloud Console](https://console.cloud.google.com/apis/credentials) with the authorised redirect URI `https://<your-project-ref>.supabase.co/auth/v1/callback`, then paste its Client ID and Client Secret into **Authentication → Providers → Google** and enable it.
+4. No database table is needed: each player's save is stored in their own Supabase account metadata. Sign-in is off until both keys are set, and the game still saves locally on the device.
 
 ## The seven hidden puzzles
 
@@ -52,15 +62,19 @@ The bonus wall saves its own seven bricks, has its own free hint, and resets wit
 - **One hint per wall:** Hint use is stored per wall in the daily save. Each puzzle's hint gives one useful next step (such as filling a correct Sudoku digit, opening a safe mine tile, crossing an absent code digit off the keypad, marking a needed switch, tile, domino or pipe, or highlighting the next slide) and the wall's hint allowance resets at midnight.
 - **Weekly tracking:** Daily wall completions increment the week's count. The week starts on Monday, the seventh day is Sunday, and the weekly record resets on Monday. Bonus progress and the bonus wall's free hint are stored in the same weekly record.
 - **Daily history & practice:** A per-date history records how many daily walls were broken each day, feeding the calendar's completion marks. Practice runs in a temporary copy of the game using the chosen past date's seeds; time spent there is not written to the daily save, so today's progress, streak and totals stay as they were.
-- **Saving:** Progress is kept in `localStorage` under `puzzle-walls-v1`; streaks, all-time brick counts, muted state and the chosen wall theme carry across days.
-- **No network:** Icons, sounds (Web Audio) and visuals are made in the browser. Nothing is fetched.
+- **Saving:** Progress is kept in `localStorage` under `puzzle-walls-v1`; streaks, all-time brick counts, muted state and the chosen wall theme carry across days. Signed-in players also sync a copy to their Supabase account, merging progress from both places when they sign in on a device.
+- **No tracking:** Icons, sounds (Web Audio) and visuals are made in the browser. The only network requests are sign-in and cloud save for signed-in players (plus the cached Supabase library in `vendor/`).
 
 ## Files
 
 - `index.html` — page shell and modals
 - `styles.css` — brick wall, puzzle boards, animations and responsive layout
 - `puzzles.js` — generators and interfaces for the seven puzzles
-- `app.js` — daily state, wall/brick rendering, modal flow, sound and celebration
+- `app.js` — daily state, wall/brick rendering, modal flow, sound, account sync and celebration
+- `server.js` — tiny Node static server serving the auth config from the environment
+- `Dockerfile` — server image for FreeMilk Publish
+- `config.js` — default empty auth config for opening the files directly
+- `vendor/supabase.min.js` — Supabase JS client (loaded locally, no CDN needed)
 
 ## Notes
 
