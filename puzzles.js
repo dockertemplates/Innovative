@@ -20,6 +20,8 @@
     mine: '<circle cx="11" cy="14" r="6.7"/><path d="M15.8 9.2 19 6M17.2 3.1v3M20.9 7.8h-3M8.6 10.8l1.7 1.7"/>',
     domino: '<rect x="4.5" y="2.5" width="15" height="19" rx="3"/><path d="M4.5 12h15"/><circle cx="12" cy="7.3" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="16.8" r="1" fill="currentColor" stroke="none"/>',
     nonogram: '<rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/><rect x="3.4" y="3.4" width="5.2" height="5.2" rx="1" fill="currentColor" stroke="none"/><rect x="9.4" y="9.4" width="5.2" height="5.2" rx="1" fill="currentColor" stroke="none"/><rect x="15.4" y="15.4" width="5.2" height="5.2" rx="1" fill="currentColor" stroke="none"/>',
+    crown: '<path d="M3.5 8.5 7 12l5-7 5 7 3.5-3.5-1.8 10H5.3L3.5 8.5Z"/><path d="M5.3 18.5h13.4"/>',
+    tower: '<path d="M3.5 20.5h17"/><path d="M6.5 20.5V8M12 20.5V8M17.5 20.5V8"/><rect x="4" y="15.5" width="5" height="2.4" rx="1.2" fill="currentColor" stroke="none"/><rect x="4.8" y="12.2" width="3.4" height="2.4" rx="1.2" fill="currentColor" stroke="none"/><rect x="5.6" y="8.9" width="1.8" height="2.4" rx="0.9" fill="currentColor" stroke="none"/>',
     slide: '<rect x="3" y="3" width="7.5" height="7.5" rx="1.8"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.8"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.8"/><path d="M13.5 17.2h7.3M18.4 14.6l2.6 2.6-2.6 2.6"/>',
     pipes: '<path d="M3 7h5.5A2.5 2.5 0 0 1 11 9.5v5a2.5 2.5 0 0 0 2.5 2.5H21"/><circle cx="3" cy="7" r="1.6" fill="currentColor" stroke="none"/><circle cx="21" cy="17" r="1.6" fill="currentColor" stroke="none"/>',
     close: '<path d="M6 6l12 12M18 6 6 18"/>',
@@ -3589,10 +3591,460 @@
   }
 
   /* ========================================================================
+     Tower of Hanoi — "Tower Stack"
+     ======================================================================== */
+
+  const TOWER_LABELS = ['Start', 'Helper', 'Goal'];
+
+  function towerPosFromPegs(pegs, n) {
+    const pos = new Array(n);
+    for (let p = 0; p < 3; p++) {
+      for (let i = 0; i < pegs[p].length; i++) {
+        pos[pegs[p][i] - 1] = p;
+      }
+    }
+    return pos;
+  }
+
+  function towerShortestPath(startPos, n) {
+    const goalKey = new Array(n).fill(2).join('');
+    const startKey = startPos.join('');
+    if (startKey === goalKey) return [];
+    const queue = [{ pos: startPos.slice(), path: [] }];
+    const seen = new Set([startKey]);
+    for (let head = 0; head < queue.length; head++) {
+      const cur = queue[head];
+      const p = cur.pos;
+      for (let d = 0; d < n; d++) {
+        const from = p[d];
+        let top = true;
+        for (let k = 0; k < d; k++) {
+          if (p[k] === from) {
+            top = false;
+            break;
+          }
+        }
+        if (!top) continue;
+        for (let to = 0; to < 3; to++) {
+          if (to === from) continue;
+          let legal = true;
+          for (let k = 0; k < d; k++) {
+            if (p[k] === to) {
+              legal = false;
+              break;
+            }
+          }
+          if (!legal) continue;
+          const np = p.slice();
+          np[d] = to;
+          const key = np.join('');
+          if (seen.has(key)) continue;
+          const path = cur.path.concat([{ disc: d + 1, from: from, to: to }]);
+          if (key === goalKey) return path;
+          seen.add(key);
+          queue.push({ pos: np, path: path });
+        }
+      }
+    }
+    return null;
+  }
+
+  function towerGenerateInitial(rng, n) {
+    const minDist = n >= 5 ? 10 : 6;
+    let last = null;
+    for (let attempt = 0; attempt < 80; attempt++) {
+      const pegs = [[], [], []];
+      for (let d = n; d >= 1; d--) {
+        pegs[PW.randInt(rng, 3)].push(d);
+      }
+      if (pegs[2].length === n) continue;
+      last = pegs;
+      const pos = towerPosFromPegs(pegs, n);
+      const path = towerShortestPath(pos, n);
+      if (path && path.length >= minDist) return pegs;
+    }
+    if (last) return last;
+    const fallback = [[], [], []];
+    for (let d = n; d >= 1; d--) fallback[0].push(d);
+    return fallback;
+  }
+
+  function createTowers(seed, api, options) {
+    const hard = !!(options && options.hard);
+    const n = hard ? 5 : 4;
+    const rng = PW.rngFromSeed(seed);
+    const initial = towerGenerateInitial(rng, n);
+    let pegs = initial.map(function (p) { return p.slice(); });
+    let selected = -1;
+    let hintedFrom = -1;
+    let hintedTo = -1;
+    let moves = 0;
+    let done = false;
+
+    const root = makeRoot('tower-root' + (hard ? ' hard' : ''));
+    root.innerHTML =
+      '<div class="tower-tip">Move the whole stack to the Goal peg. Lift a top disc, tap a peg to drop it — a bigger disc can never sit on a smaller one.</div>' +
+      '<div class="tower-board" role="group" aria-label="Three pegs"></div>' +
+      '<div class="pz-status" data-status></div>';
+    const boardEl = root.querySelector('.tower-board');
+    const statusEl = root.querySelector('[data-status]');
+    const pegBtns = [];
+
+    for (let p = 0; p < 3; p++) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tower-peg' + (p === 2 ? ' is-goal' : '');
+      btn.dataset.peg = String(p);
+      btn.innerHTML = '<span class="tower-stack"></span><span class="tower-label">' + TOWER_LABELS[p] + '</span>';
+      btn.addEventListener('click', function () { onPeg(p); });
+      pegBtns.push(btn);
+      boardEl.appendChild(btn);
+    }
+
+    function pegName(p) {
+      return TOWER_LABELS[p];
+    }
+
+    function paint() {
+      for (let p = 0; p < 3; p++) {
+        const btn = pegBtns[p];
+        const stack = btn.querySelector('.tower-stack');
+        stack.replaceChildren();
+        for (let i = 0; i < pegs[p].length; i++) {
+          const disc = pegs[p][i];
+          const el = document.createElement('span');
+          el.className = 'tower-disc d' + disc;
+          el.style.width = (34 + (disc / n) * 58) + '%';
+          stack.appendChild(el);
+        }
+        const topDisc = pegs[p].length ? pegs[p][pegs[p].length - 1] : 0;
+        btn.classList.toggle('is-selected', selected === p);
+        btn.classList.toggle('hint-from', hintedFrom === p);
+        btn.classList.toggle('hint-to', hintedTo === p);
+        const count = pegs[p].length;
+        btn.setAttribute('aria-label',
+          TOWER_LABELS[p] + ' peg, ' +
+          (count === 0 ? 'empty' : count + (count === 1 ? ' disc, top disc ' : ' discs, top disc ') + topDisc) +
+          (selected === p
+            ? '. Selected — tap another peg to move its top disc.'
+            : '. Tap to ' + (selected === -1 ? 'lift its top disc.' : 'drop the lifted disc here.'))
+        );
+      }
+    }
+
+    function updateStatus() {
+      if (done) return;
+      setStatus(statusEl, 'Moves: ' + moves + ' · discs on Goal: ' + pegs[2].length + ' / ' + n, '');
+    }
+
+    function onPeg(p) {
+      if (done) return;
+      hintedFrom = -1;
+      hintedTo = -1;
+      if (selected === -1) {
+        if (!pegs[p].length) {
+          cue(api, 'fail');
+          setStatus(statusEl, 'That peg is empty — pick a peg with a disc on top.', 'bad');
+          return;
+        }
+        selected = p;
+        cue(api, 'select');
+        paint();
+        updateStatus();
+        return;
+      }
+      if (selected === p) {
+        selected = -1;
+        cue(api, 'select');
+        paint();
+        updateStatus();
+        return;
+      }
+      const from = selected;
+      const disc = pegs[from][pegs[from].length - 1];
+      const dest = pegs[p].length ? pegs[p][pegs[p].length - 1] : 0;
+      if (dest && disc > dest) {
+        cue(api, 'fail');
+        setStatus(statusEl, 'Too big — disc ' + disc + ' cannot sit on disc ' + dest + '.', 'bad');
+        paint();
+        return;
+      }
+      pegs[from].pop();
+      pegs[p].push(disc);
+      selected = -1;
+      moves++;
+      cue(api, 'tap');
+      paint();
+      if (pegs[2].length === n) {
+        done = true;
+        setStatus(statusEl, 'Stack complete in ' + moves + ' moves!', 'good');
+        cue(api, 'good');
+        declareWin(api);
+        return;
+      }
+      updateStatus();
+    }
+
+    function hint() {
+      if (done) return { ok: false, message: 'The tower is already stacked on the Goal peg.' };
+      const pos = towerPosFromPegs(pegs, n);
+      const path = towerShortestPath(pos, n);
+      if (!path || !path.length) return { ok: false, message: 'Nothing left to move.' };
+      const move = path[0];
+      hintedFrom = move.from;
+      hintedTo = move.to;
+      paint();
+      return { ok: true, message: 'Move disc ' + move.disc + ' from the ' + pegName(move.from) + ' peg to the ' + pegName(move.to) + ' peg.' };
+    }
+
+    function reset() {
+      pegs = initial.map(function (p) { return p.slice(); });
+      selected = -1;
+      hintedFrom = -1;
+      hintedTo = -1;
+      moves = 0;
+      done = false;
+      paint();
+      updateStatus();
+    }
+
+    paint();
+    updateStatus();
+    return { el: root, reset: reset, hint: hint };
+  }
+
+  /* ========================================================================
+     N Queens — "Crown Guard"
+     ======================================================================== */
+
+  function queensSolve(size, blocked, placed) {
+    const rowUsed = new Array(size).fill(-1);
+    const colUsed = new Array(size).fill(false);
+    const diagA = new Array(size * 2).fill(false);
+    const diagB = new Array(size * 2).fill(false);
+    for (let i = 0; i < placed.length; i++) {
+      const q = placed[i];
+      rowUsed[q.r] = q.c;
+      colUsed[q.c] = true;
+      diagA[q.r - q.c + size - 1] = true;
+      diagB[q.r + q.c] = true;
+    }
+    const result = new Array(size).fill(-1);
+    function placeRow(r) {
+      if (r === size) return true;
+      if (rowUsed[r] !== -1) {
+        result[r] = rowUsed[r];
+        return placeRow(r + 1);
+      }
+      for (let c = 0; c < size; c++) {
+        if (blocked.has(r * size + c)) continue;
+        if (colUsed[c]) continue;
+        const da = r - c + size - 1;
+        const db = r + c;
+        if (diagA[da] || diagB[db]) continue;
+        colUsed[c] = true;
+        diagA[da] = true;
+        diagB[db] = true;
+        result[r] = c;
+        if (placeRow(r + 1)) return true;
+        result[r] = -1;
+        colUsed[c] = false;
+        diagA[da] = false;
+        diagB[db] = false;
+      }
+      return false;
+    }
+    return placeRow(0) ? result.slice() : null;
+  }
+
+  function queensGenerate(rng, size, hard) {
+    const blockCount = hard ? 4 : 2;
+    for (let attempt = 0; attempt < 160; attempt++) {
+      const blocked = new Set();
+      while (blocked.size < blockCount) blocked.add(PW.randInt(rng, size * size));
+      if (queensSolve(size, blocked, [])) return blocked;
+    }
+    return new Set();
+  }
+
+  function createQueens(seed, api, options) {
+    const hard = !!(options && options.hard);
+    const rng = PW.rngFromSeed(seed);
+    const size = hard ? 8 : (rng() < 0.55 ? 7 : 6);
+    const blocked = queensGenerate(rng, size, hard);
+    let queens = [];
+    let hinted = -1;
+    let hintRemove = [];
+    let done = false;
+
+    const root = makeRoot('queens-root' + (hard ? ' hard' : ''));
+    root.style.setProperty('--queen-n', String(size));
+    root.innerHTML =
+      '<div class="queens-tip">Place ' + size + ' crowns so no two share a row, column or diagonal. Hatched squares are blocked.</div>' +
+      '<div class="queens-board" role="group" aria-label="' + size + ' by ' + size + ' queens board"></div>' +
+      '<div class="pz-status" data-status></div>';
+    const boardEl = root.querySelector('.queens-board');
+    const statusEl = root.querySelector('[data-status]');
+    const cells = [];
+
+    for (let i = 0; i < size * size; i++) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'queen-cell' + (blocked.has(i) ? ' is-blocked' : '');
+      b.dataset.i = String(i);
+      if (blocked.has(i)) b.disabled = true;
+      b.addEventListener('click', function () { onCell(i); });
+      cells.push(b);
+      boardEl.appendChild(b);
+    }
+
+    function cellRow(i) {
+      return Math.floor(i / size);
+    }
+    function cellCol(i) {
+      return i % size;
+    }
+    function isAttacked(r, c) {
+      for (let k = 0; k < queens.length; k++) {
+        const q = queens[k];
+        const qr = cellRow(q);
+        const qc = cellCol(q);
+        if (qr === r || qc === c || Math.abs(qr - r) === Math.abs(qc - c)) return true;
+      }
+      return false;
+    }
+
+    function clearHints() {
+      hinted = -1;
+      hintRemove = [];
+    }
+
+    function paint() {
+      const queenSet = new Set(queens);
+      for (let i = 0; i < size * size; i++) {
+        const b = cells[i];
+        const r = cellRow(i);
+        const c = cellCol(i);
+        const isBlocked = blocked.has(i);
+        const isQueen = queenSet.has(i);
+        const attacked = !isBlocked && !isQueen && isAttacked(r, c);
+        b.classList.toggle('is-queen', isQueen);
+        b.classList.toggle('is-attacked', attacked);
+        b.classList.toggle('hint-target', i === hinted);
+        b.classList.toggle('hint-remove', hintRemove.indexOf(i) !== -1);
+        b.disabled = isBlocked || done;
+        b.innerHTML = isQueen ? icon('crown') : '';
+        let stateText = 'empty square';
+        if (isBlocked) stateText = 'blocked square';
+        else if (isQueen) stateText = 'crown';
+        else if (attacked) stateText = 'attacked square';
+        b.setAttribute('aria-label', 'Row ' + (r + 1) + ', column ' + (c + 1) + ', ' + stateText + '.');
+      }
+    }
+
+    function updateStatus() {
+      if (done) return;
+      setStatus(statusEl, 'Crowns placed: ' + queens.length + ' / ' + size, '');
+    }
+
+    function onCell(i) {
+      if (done || blocked.has(i)) return;
+      clearHints();
+      const r = cellRow(i);
+      const c = cellCol(i);
+      const index = queens.indexOf(i);
+      if (index !== -1) {
+        queens.splice(index, 1);
+        cue(api, 'erase');
+        paint();
+        updateStatus();
+        return;
+      }
+      if (isAttacked(r, c)) {
+        cue(api, 'fail');
+        flashClass(cells[i], 'nope', 240);
+        setStatus(statusEl, 'Attacked — crowns cannot share a row, column or diagonal.', 'bad');
+        paint();
+        return;
+      }
+      queens.push(i);
+      cue(api, 'tap');
+      paint();
+      flashClass(cells[i], 'pop', 220);
+      if (queens.length === size) {
+        done = true;
+        paint();
+        setStatus(statusEl, 'All ' + size + ' crowns are safe — board solved!', 'good');
+        cue(api, 'good');
+        declareWin(api);
+        return;
+      }
+      updateStatus();
+    }
+
+    function hint() {
+      if (done) return { ok: false, message: 'All crowns are already placed.' };
+      clearHints();
+      const placed = queens.map(function (i) { return { r: cellRow(i), c: cellCol(i) }; });
+      const solution = queensSolve(size, blocked, placed);
+      if (solution) {
+        const occupiedRows = new Set(placed.map(function (q) { return q.r; }));
+        for (let r = 0; r < size; r++) {
+          if (occupiedRows.has(r)) continue;
+          hinted = r * size + solution[r];
+          paint();
+          return { ok: true, message: 'Row ' + (r + 1) + ', column ' + (solution[r] + 1) + ' is safe and still lets you finish.' };
+        }
+        return { ok: false, message: 'No crowns left to place.' };
+      }
+      let bestRemove = null;
+      const k = queens.length;
+      const total = 1 << k;
+      for (let count = 1; count <= k && !bestRemove; count++) {
+        for (let mask = 1; mask < total && !bestRemove; mask++) {
+          if (countBits(mask) !== count) continue;
+          const remaining = [];
+          for (let j = 0; j < k; j++) {
+            if (!(mask & (1 << j))) remaining.push(placed[j]);
+          }
+          if (queensSolve(size, blocked, remaining)) {
+            bestRemove = [];
+            for (let j = 0; j < k; j++) {
+              if (mask & (1 << j)) bestRemove.push(queens[j]);
+            }
+          }
+        }
+      }
+      if (!bestRemove) return { ok: false, message: 'Try removing a crown or two.' };
+      hintRemove = bestRemove;
+      paint();
+      return {
+        ok: true,
+        message: bestRemove.length === 1
+          ? 'Remove the highlighted crown — it leaves no way to finish.'
+          : 'Remove the highlighted crowns — they leave no way to finish.'
+      };
+    }
+
+    function reset() {
+      queens = [];
+      clearHints();
+      done = false;
+      for (let i = 0; i < size * size; i++) cells[i].classList.remove('pop', 'nope');
+      paint();
+      updateStatus();
+    }
+
+    paint();
+    updateStatus();
+    return { el: root, reset: reset, hint: hint };
+  }
+
+  /* ========================================================================
      Registry
      ======================================================================== */
 
-  PW.PUZZLE_ORDER = ['sudoku', 'lights', 'code', 'mines', 'nonogram', 'slide', 'pipes'];
+  PW.PUZZLE_ORDER = ['sudoku', 'towers', 'code', 'mines', 'queens', 'slide', 'pipes'];
 
   PW.PUZZLES = {
     sudoku: {
@@ -3605,15 +4057,15 @@
       hardInstruction: 'Bonus size: fill the 9×9 grid so every row, column and 3×3 box contains 1–9. Tap a tile, then pick a number.',
       create: createSudokuDispatch
     },
-    lights: {
-      title: 'Fuse Box',
-      kind: 'Lights Out',
-      icon: 'bulb',
-      accent: '#ffd166',
-      how: 'Tap a lamp to flip it and the four lamps touching it — light them all.',
-      instruction: 'Every tap flips the lamp you tap plus the lamps directly above, below, left and right. Light all nine lamps.',
-      hardInstruction: 'Bonus size: a 4×4 fuse box with sixteen lamps. Every tap flips the lamp you tap plus the four touching it. Light them all.',
-      create: createLights
+    towers: {
+      title: 'Tower Stack',
+      kind: 'Tower of Hanoi',
+      icon: 'tower',
+      accent: '#ffc07a',
+      how: 'Move the whole stack of discs to the Goal peg without placing a bigger disc on a smaller one.',
+      instruction: 'Move every disc to the Goal peg. Tap a peg to lift its top disc, then tap another peg to drop it. A bigger disc can never sit on a smaller one.',
+      hardInstruction: 'Bonus size: five discs. Move the whole stack to the Goal peg, one disc at a time, without placing a bigger disc on a smaller one.',
+      create: createTowers
     },
     code: {
       title: 'Crack the Code',
@@ -3635,15 +4087,15 @@
       hardInstruction: 'Bonus size: a 5×5 minefield with 5 mines. Reveal all 20 safe tiles. Your first tap is safe; three booms reset the board.',
       create: createMines
     },
-    nonogram: {
-      title: 'Pixel Logic',
-      kind: 'Nonogram',
-      icon: 'nonogram',
-      accent: '#58dcc2',
-      how: 'Read the row and column clues to fill in the hidden pixel picture.',
-      instruction: 'Each number says how many filled cells run in a row or column, in order, with at least one gap between runs. Use Fill to paint cells and Mark × to rule out empty cells until the picture is complete.',
-      hardInstruction: 'Bonus size: an 8×8 nonogram. Read the row and column clues, paint cells with Fill and rule out gaps with Mark ×, until the hidden picture is complete.',
-      create: createNonogram
+    queens: {
+      title: 'Crown Guard',
+      kind: 'N Queens',
+      icon: 'crown',
+      accent: '#c9a7ff',
+      how: 'Place one crown in every row so no two crowns share a column or diagonal.',
+      instruction: 'Place a crown in each row so no two crowns share the same row, column or diagonal. Tap an empty safe square to place a crown; tap a crown to remove it.',
+      hardInstruction: 'Bonus size: an 8×8 board. Place eight crowns so no two share a row, column or diagonal.',
+      create: createQueens
     },
     slide: {
       title: 'Slide Shift',

@@ -564,7 +564,7 @@
       percVol: 0.03,
       pad: [0], padType: 'sine', padVol: 0.016
     },
-    lights: {
+    towers: {
       bpm: 88,
       root: 110,
       scale: [0, 1, 3, 5, 6, 8, 10],
@@ -606,7 +606,7 @@
       percVol: 0.04,
       pad: [0, 1], padType: 'sine', padVol: 0.014
     },
-    nonogram: {
+    queens: {
       bpm: 100,
       root: 146.83,
       scale: [0, 2, 3, 5, 7, 9, 10],
