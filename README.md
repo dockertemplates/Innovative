@@ -23,7 +23,7 @@ Open `index.html` in a browser, or press **Run** in FreeMilk. There is no build 
 | Fuse Box | Lights Out | Flip switches to light all nine bulbs; each tap flips its neighbours too. |
 | Crack the Code | Codebreaker | Deduce a secret 3-digit code from exact and misplaced clues. |
 | Minefield | Minesweeper | Read the numbers and clear all 13 safe tiles with three hearts. |
-| Domino Tiling | Dominoes | Cover every open tile with dominoes. |
+| Pixel Logic | Nonogram | Use the row and column clues to fill in the hidden 6×6 pixel picture. |
 | Slide Shift | 8-Puzzle | Slide the numbered tiles back into order, 1 to 8. |
 | Live Wire | Pipe Puzzle | Rotate pipes to carry power from the power cell to the bulb cell. |
 
@@ -37,7 +37,7 @@ The weekly bonus bar shows how many daily walls have been broken this week (out 
 | Fuse Box | 4×4 Lights Out with 16 bulbs |
 | Crack the Code | 4-digit code, no repeats |
 | Minefield | 5×5 board with 5 mines |
-| Domino Tiling | Full 4×4 board, all eight dominoes |
+| Pixel Logic | 7×7 nonogram with a hidden picture |
 | Slide Shift | 4×4 fifteen puzzle |
 | Live Wire | 5×5 pipe grid with a longer route |
 
@@ -49,7 +49,7 @@ The bonus wall saves its own seven bricks, has its own free hint, and resets wit
 - **Fair daily seeds:** Each wall's puzzle order and each puzzle's layout come from a seeded generator tied to the date, wall and brick. Reloading gives the same puzzles; nobody gets a dud hand.
 - **Seven different puzzles per wall:** Every wall holds a shuffled set of all seven puzzle types, one each, so each day has 21 puzzles with every type appearing three times.
 - **Guaranteed solvable:** Every generator builds from a solved state or verifies uniqueness/solvability before presenting the puzzle.
-- **One hint per wall:** Hint use is stored per wall in the daily save. Each puzzle's hint gives one useful next step (such as filling a correct Sudoku digit, opening a safe mine tile, crossing an absent code digit off the keypad, marking a needed switch, tile, domino or pipe, or highlighting the next slide) and the wall's hint allowance resets at midnight.
+- **One hint per wall:** Hint use is stored per wall in the daily save. Each puzzle's hint gives one useful next step (such as filling a correct Sudoku digit, opening a safe mine tile, crossing an absent code digit off the keypad, marking a needed switch, pixel or pipe, or highlighting the next slide) and the wall's hint allowance resets at midnight.
 - **Weekly tracking:** Daily wall completions increment the week's count. The week starts on Monday, the seventh day is Sunday, and the weekly record resets on Monday. Bonus progress and the bonus wall's free hint are stored in the same weekly record.
 - **Daily history & practice:** A per-date history records how many daily walls were broken each day, feeding the calendar's completion marks. Practice runs in a temporary copy of the game using the chosen past date's seeds; time spent there is not written to the daily save, so today's progress, streak and totals stay as they were.
 - **Saving:** Progress is kept in `localStorage` under `puzzle-walls-v1`; streaks, all-time brick counts, muted state and the chosen wall theme carry across days.

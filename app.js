@@ -606,7 +606,7 @@
       percVol: 0.04,
       pad: [0, 1], padType: 'sine', padVol: 0.014
     },
-    domino: {
+    nonogram: {
       bpm: 100,
       root: 146.83,
       scale: [0, 2, 3, 5, 7, 9, 10],

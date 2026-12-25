@@ -3236,6 +3236,208 @@ button.cal-day:active {
 .domino-tile.tile-c4 { --tile-a: #ffb0d3; --tile-b: #e274a6; }
 .domino-tile.tile-c5 { --tile-a: #bce98a; --tile-b: #7fbe4f; }
 
+/* ---------- Pixel Logic (nonogram) ---------- */
+
+.nonogram-root {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+}
+
+.nonogram-toolbar {
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 13px;
+  background: rgba(0, 0, 0, 0.28);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.nono-mode {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--muted);
+  border-radius: 10px;
+  transition: background 0.14s, color 0.14s, transform 0.12s;
+}
+
+.nono-mode:active {
+  transform: scale(0.96);
+}
+
+.nono-mode .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.nono-mode.is-active {
+  color: #2b190c;
+  background: linear-gradient(180deg, #ffd782, #f1ae45);
+  box-shadow: 0 2px 0 #9d651d, 0 4px 10px rgba(241, 174, 69, 0.2);
+}
+
+.nono-mode:disabled {
+  opacity: 0.5;
+}
+
+.nonogram-board {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 6px;
+  width: min(100%, 336px);
+  margin: 0 auto;
+}
+
+.nono-col-clues {
+  grid-column: 2;
+  grid-row: 1;
+  display: grid;
+  grid-template-columns: repeat(var(--nono-n, 6), minmax(0, 1fr));
+  gap: 4px;
+  align-items: end;
+}
+
+.nono-row-clues {
+  grid-column: 1;
+  grid-row: 2;
+  display: grid;
+  grid-template-rows: repeat(var(--nono-n, 6), minmax(0, 1fr));
+  gap: 4px;
+  align-items: center;
+}
+
+.nono-clue {
+  font-family: var(--display);
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text-soft);
+  font-variant-numeric: tabular-nums;
+  transition: color 0.15s, opacity 0.15s;
+}
+
+.nono-col-clue {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  padding-bottom: 3px;
+}
+
+.nono-row-clue {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  padding-right: 4px;
+}
+
+.nono-row-clue span {
+  min-width: 9px;
+  text-align: right;
+}
+
+.nono-clue.done {
+  color: var(--gold-bright);
+}
+
+.nono-clue.over {
+  color: var(--danger);
+}
+
+.nono-cells {
+  grid-column: 2;
+  grid-row: 2;
+  display: grid;
+  grid-template-columns: repeat(var(--nono-n, 6), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--nono-n, 6), minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+}
+
+.nonogram-cell {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border-radius: 8px;
+  background: linear-gradient(160deg, #3a2b22, #2b1e17);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06), inset 0 -3px 6px rgba(0, 0, 0, 0.3), inset 0 2px 0 rgba(255, 255, 255, 0.05);
+  transition: transform 0.12s var(--ease-pop), filter 0.14s, box-shadow 0.14s, background 0.14s;
+}
+
+.nonogram-cell:hover {
+  filter: brightness(1.15);
+}
+
+.nonogram-cell:active {
+  transform: scale(0.94);
+}
+
+.nonogram-cell.is-marked::before,
+.nonogram-cell.is-marked::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 34%;
+  height: 2px;
+  border-radius: 99px;
+  background: rgba(255, 240, 220, 0.55);
+  pointer-events: none;
+}
+
+.nonogram-cell.is-marked::before {
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.nonogram-cell.is-marked::after {
+  transform: translate(-50%, -50%) rotate(-45deg);
+}
+
+.nonogram-cell.is-filled {
+  background:
+    radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.45), transparent 45%),
+    linear-gradient(150deg, #7bf0d6 0%, #4dcbb2 45%, #2f9c88 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3), 0 3px 0 #1f7a68, 0 5px 10px rgba(0, 0, 0, 0.32);
+  transform: translateY(-1px);
+}
+
+.nonogram-cell.hinted {
+  z-index: 2;
+  box-shadow: inset 0 0 0 2.5px var(--gold-bright), 0 0 16px rgba(255, 217, 133, 0.55);
+  animation: hintPulse 1.05s ease-in-out infinite;
+}
+
+.nonogram-cell.pop {
+  animation: cellPop 0.22s var(--ease-pop);
+}
+
+.nonogram-cell:disabled {
+  cursor: default;
+}
+
+.nonogram-root.hard .nonogram-board {
+  width: min(100%, 340px);
+}
+
+.nonogram-root.hard .nono-clue {
+  font-size: 9.5px;
+}
+
 /* ---------- Slide Shift ---------- */
 
 .slide-root {

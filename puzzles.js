@@ -19,6 +19,7 @@
     key: '<circle cx="8" cy="15.5" r="4.2"/><path d="M11.2 12.4 19.5 4M16.2 7.3l2.6 2.6M13.8 9.7l2.1 2.1"/>',
     mine: '<circle cx="11" cy="14" r="6.7"/><path d="M15.8 9.2 19 6M17.2 3.1v3M20.9 7.8h-3M8.6 10.8l1.7 1.7"/>',
     domino: '<rect x="4.5" y="2.5" width="15" height="19" rx="3"/><path d="M4.5 12h15"/><circle cx="12" cy="7.3" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="16.8" r="1" fill="currentColor" stroke="none"/>',
+    nonogram: '<rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/><rect x="3.4" y="3.4" width="5.2" height="5.2" rx="1" fill="currentColor" stroke="none"/><rect x="9.4" y="9.4" width="5.2" height="5.2" rx="1" fill="currentColor" stroke="none"/><rect x="15.4" y="15.4" width="5.2" height="5.2" rx="1" fill="currentColor" stroke="none"/>',
     slide: '<rect x="3" y="3" width="7.5" height="7.5" rx="1.8"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.8"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.8"/><path d="M13.5 17.2h7.3M18.4 14.6l2.6 2.6-2.6 2.6"/>',
     pipes: '<path d="M3 7h5.5A2.5 2.5 0 0 1 11 9.5v5a2.5 2.5 0 0 0 2.5 2.5H21"/><circle cx="3" cy="7" r="1.6" fill="currentColor" stroke="none"/><circle cx="21" cy="17" r="1.6" fill="currentColor" stroke="none"/>',
     close: '<path d="M6 6l12 12M18 6 6 18"/>',
@@ -1867,6 +1868,543 @@
   }
 
   /* ========================================================================
+     5b. Nonogram — "Pixel Logic"
+     ======================================================================== */
+
+  function nonoLineKey(mask, n) {
+    let key = '';
+    let run = 0;
+    for (let i = 0; i < n; i++) {
+      if (mask & (1 << i)) {
+        run++;
+      } else if (run) {
+        key += (key ? ',' : '') + run;
+        run = 0;
+      }
+    }
+    if (run) key += (key ? ',' : '') + run;
+    return key || '0';
+  }
+
+  function nonoCluesForMask(mask, n) {
+    const key = nonoLineKey(mask, n);
+    return key === '0' ? [0] : key.split(',').map(Number);
+  }
+
+  const nonoLineTables = {};
+
+  function nonoLineTable(n) {
+    if (nonoLineTables[n]) return nonoLineTables[n];
+    const table = new Map();
+    for (let mask = 0; mask < (1 << n); mask++) {
+      const key = nonoLineKey(mask, n);
+      if (!table.has(key)) table.set(key, []);
+      table.get(key).push(mask);
+    }
+    nonoLineTables[n] = table;
+    return table;
+  }
+
+  function nonoCountSolutions(rowKeys, colKeys, n, limit) {
+    const table = nonoLineTable(n);
+    const full = (1 << n) - 1;
+    const rows = rowKeys.map(function (key) { return (table.get(key) || []).slice(); });
+    const cols = colKeys.map(function (key) { return (table.get(key) || []).slice(); });
+    if (rows.some(function (d) { return !d.length; }) || cols.some(function (d) { return !d.length; })) return 0;
+    let count = 0;
+
+    function propagate(rs, cs) {
+      let changed = true;
+      while (changed) {
+        changed = false;
+        for (let c = 0; c < n; c++) {
+          let on = full;
+          let off = full;
+          for (let k = 0; k < cs[c].length; k++) {
+            on &= cs[c][k];
+            off &= (~cs[c][k]) & full;
+          }
+          for (let r = 0; r < n; r++) {
+            const forceOn = (on >> r) & 1;
+            const forceOff = (off >> r) & 1;
+            if (!forceOn && !forceOff) continue;
+            const before = rs[r].length;
+            const filtered = rs[r].filter(function (mask) {
+              const bit = (mask >> c) & 1;
+              if (forceOn && !bit) return false;
+              if (forceOff && bit) return false;
+              return true;
+            });
+            if (!filtered.length) return false;
+            if (filtered.length !== before) {
+              rs[r] = filtered;
+              changed = true;
+            }
+          }
+        }
+        for (let r = 0; r < n; r++) {
+          let on = full;
+          let off = full;
+          for (let k = 0; k < rs[r].length; k++) {
+            on &= rs[r][k];
+            off &= (~rs[r][k]) & full;
+          }
+          for (let c = 0; c < n; c++) {
+            const forceOn = (on >> c) & 1;
+            const forceOff = (off >> c) & 1;
+            if (!forceOn && !forceOff) continue;
+            const before = cs[c].length;
+            const filtered = cs[c].filter(function (mask) {
+              const bit = (mask >> r) & 1;
+              if (forceOn && !bit) return false;
+              if (forceOff && bit) return false;
+              return true;
+            });
+            if (!filtered.length) return false;
+            if (filtered.length !== before) {
+              cs[c] = filtered;
+              changed = true;
+            }
+          }
+        }
+      }
+      return true;
+    }
+
+    function search(rs, cs) {
+      if (count >= limit) return;
+      if (!propagate(rs, cs)) return;
+      if (rs.every(function (d) { return d.length === 1; }) && cs.every(function (d) { return d.length === 1; })) {
+        count++;
+        return;
+      }
+      let target = null;
+      let rowIndex = -1;
+      let colIndex = -1;
+      for (let r = 0; r < n; r++) {
+        if (rs[r].length > 1 && (!target || rs[r].length < target.length)) {
+          target = rs[r];
+          rowIndex = r;
+          colIndex = -1;
+        }
+      }
+      for (let c = 0; c < n; c++) {
+        if (cs[c].length > 1 && (!target || cs[c].length < target.length)) {
+          target = cs[c];
+          colIndex = c;
+          rowIndex = -1;
+        }
+      }
+      if (!target) {
+        count++;
+        return;
+      }
+      for (let k = 0; k < target.length; k++) {
+        if (count >= limit) return;
+        const nextRows = rs.map(function (d) { return d.slice(); });
+        const nextCols = cs.map(function (d) { return d.slice(); });
+        if (rowIndex !== -1) nextRows[rowIndex] = [target[k]];
+        else nextCols[colIndex] = [target[k]];
+        search(nextRows, nextCols);
+      }
+    }
+
+    search(rows, cols);
+    return count;
+  }
+
+  function nonoGenerate(rng, n) {
+    const minFill = Math.floor(n * n * 0.38);
+    const maxFill = Math.ceil(n * n * 0.68);
+    let last = null;
+    for (let attempt = 0; attempt < 500; attempt++) {
+      const grid = [];
+      let filled = 0;
+      let good = true;
+      const colCounts = new Array(n).fill(0);
+      for (let r = 0; r < n; r++) {
+        const row = new Array(n);
+        let rowCount = 0;
+        for (let c = 0; c < n; c++) {
+          const v = rng() < 0.55;
+          row[c] = v;
+          if (v) {
+            rowCount++;
+            filled++;
+            colCounts[c]++;
+          }
+        }
+        if (rowCount === 0 || rowCount === n) good = false;
+        grid.push(row);
+      }
+      if (!good || filled < minFill || filled > maxFill) continue;
+      if (colCounts.some(function (v) { return v === 0 || v === n; })) continue;
+
+      const rowMasks = [];
+      const colMasks = [];
+      for (let r = 0; r < n; r++) {
+        let mask = 0;
+        for (let c = 0; c < n; c++) if (grid[r][c]) mask |= 1 << c;
+        rowMasks.push(mask);
+      }
+      for (let c = 0; c < n; c++) {
+        let mask = 0;
+        for (let r = 0; r < n; r++) if (grid[r][c]) mask |= 1 << r;
+        colMasks.push(mask);
+      }
+      const rowKeys = rowMasks.map(function (mask) { return nonoLineKey(mask, n); });
+      const colKeys = colMasks.map(function (mask) { return nonoLineKey(mask, n); });
+      last = {
+        grid: grid,
+        rowClues: rowMasks.map(function (mask) { return nonoCluesForMask(mask, n); }),
+        colClues: colMasks.map(function (mask) { return nonoCluesForMask(mask, n); })
+      };
+      if (nonoCountSolutions(rowKeys, colKeys, n, 2) === 1) return last;
+    }
+    if (last) return last;
+    const grid = [];
+    for (let r = 0; r < n; r++) {
+      const row = new Array(n);
+      for (let c = 0; c < n; c++) row[c] = c === r || c === (r + 1) % n;
+      grid.push(row);
+    }
+    const rowMasks = [];
+    const colMasks = [];
+    for (let r = 0; r < n; r++) {
+      let mask = 0;
+      for (let c = 0; c < n; c++) if (grid[r][c]) mask |= 1 << c;
+      rowMasks.push(mask);
+    }
+    for (let c = 0; c < n; c++) {
+      let mask = 0;
+      for (let r = 0; r < n; r++) if (grid[r][c]) mask |= 1 << r;
+      colMasks.push(mask);
+    }
+    return {
+      grid: grid,
+      rowClues: rowMasks.map(function (mask) { return nonoCluesForMask(mask, n); }),
+      colClues: colMasks.map(function (mask) { return nonoCluesForMask(mask, n); })
+    };
+  }
+
+  function createNonogram(seed, api, options) {
+    const hard = !!(options && options.hard);
+    const n = hard ? 7 : 6;
+    const rng = PW.rngFromSeed(seed);
+    const puzzle = nonoGenerate(rng, n);
+    const solution = puzzle.grid;
+    const rowClues = puzzle.rowClues;
+    const colClues = puzzle.colClues;
+    let totalFilled = 0;
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        if (solution[r][c]) totalFilled++;
+      }
+    }
+    const rowSums = rowClues.map(function (clue) { return clue.reduce(function (a, b) { return a + b; }, 0); });
+    const colSums = colClues.map(function (clue) { return clue.reduce(function (a, b) { return a + b; }, 0); });
+
+    const root = makeRoot('nonogram-root' + (hard ? ' hard' : ''));
+    root.style.setProperty('--nono-n', String(n));
+    root.style.setProperty('--nono-color', '#58dcc2');
+    root.innerHTML =
+      '<div class="nonogram-toolbar" role="group" aria-label="Cell marking mode">' +
+        '<button type="button" class="nono-mode is-active" data-nono-mode="fill" aria-pressed="true">' +
+          icon('check') + '<span>Fill</span>' +
+        '</button>' +
+        '<button type="button" class="nono-mode" data-nono-mode="mark" aria-pressed="false">' +
+          icon('close') + '<span>Mark ×</span>' +
+        '</button>' +
+      '</div>' +
+      '<div class="nonogram-board" role="group" aria-label="Nonogram ' + n + ' by ' + n + ' board">' +
+        '<div class="nono-corner" aria-hidden="true"></div>' +
+        '<div class="nono-col-clues" aria-hidden="true"></div>' +
+        '<div class="nono-row-clues" aria-hidden="true"></div>' +
+        '<div class="nono-cells"></div>' +
+      '</div>' +
+      '<div class="pz-status" data-status></div>';
+
+    const colCluesEl = root.querySelector('.nono-col-clues');
+    const rowCluesEl = root.querySelector('.nono-row-clues');
+    const cellsEl = root.querySelector('.nono-cells');
+    const statusEl = root.querySelector('[data-status]');
+    const modeBtns = Array.prototype.slice.call(root.querySelectorAll('[data-nono-mode]'));
+    const colClueEls = [];
+    const rowClueEls = [];
+    const cells = [];
+    const state = new Array(n * n).fill(0);
+    let mode = 'fill';
+    let hinted = -1;
+    let done = false;
+    let overLines = 0;
+
+    for (let c = 0; c < n; c++) {
+      const d = document.createElement('div');
+      d.className = 'nono-clue nono-col-clue';
+      colClues[c].forEach(function (num) {
+        const span = document.createElement('span');
+        span.textContent = String(num);
+        d.appendChild(span);
+      });
+      colCluesEl.appendChild(d);
+      colClueEls.push(d);
+    }
+    for (let r = 0; r < n; r++) {
+      const d = document.createElement('div');
+      d.className = 'nono-clue nono-row-clue';
+      rowClues[r].forEach(function (num) {
+        const span = document.createElement('span');
+        span.textContent = String(num);
+        d.appendChild(span);
+      });
+      rowCluesEl.appendChild(d);
+      rowClueEls.push(d);
+    }
+    for (let i = 0; i < n * n; i++) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'nonogram-cell';
+      b.dataset.i = String(i);
+      b.addEventListener('click', function () { onCell(i); });
+      cells.push(b);
+      cellsEl.appendChild(b);
+    }
+
+    function maskRuns(mask) {
+      const out = [];
+      let run = 0;
+      for (let i = 0; i < n; i++) {
+        if (mask & (1 << i)) run++;
+        else if (run) {
+          out.push(run);
+          run = 0;
+        }
+      }
+      if (run) out.push(run);
+      return out;
+    }
+
+    function runsEqual(runs, clue) {
+      if (!runs.length) return clue.length === 1 && clue[0] === 0;
+      if (runs.length !== clue.length) return false;
+      for (let i = 0; i < runs.length; i++) {
+        if (runs[i] !== clue[i]) return false;
+      }
+      return true;
+    }
+
+    function rowMask(r) {
+      let mask = 0;
+      for (let c = 0; c < n; c++) if (state[r * n + c] === 1) mask |= 1 << c;
+      return mask;
+    }
+
+    function colMask(c) {
+      let mask = 0;
+      for (let r = 0; r < n; r++) if (state[r * n + c] === 1) mask |= 1 << r;
+      return mask;
+    }
+
+    function clueTone(runs, clue, sum) {
+      if (runsEqual(runs, clue)) return 'done';
+      let filled = 0;
+      let maxClue = 0;
+      for (let i = 0; i < runs.length; i++) filled += runs[i];
+      for (let i = 0; i < clue.length; i++) if (clue[i] > maxClue) maxClue = clue[i];
+      if (filled > sum) return 'over';
+      for (let i = 0; i < runs.length; i++) if (runs[i] > maxClue) return 'over';
+      return '';
+    }
+
+    function refreshClues() {
+      overLines = 0;
+      for (let r = 0; r < n; r++) {
+        const tone = clueTone(maskRuns(rowMask(r)), rowClues[r], rowSums[r]);
+        rowClueEls[r].classList.toggle('done', tone === 'done');
+        rowClueEls[r].classList.toggle('over', tone === 'over');
+        if (tone === 'over') overLines++;
+      }
+      for (let c = 0; c < n; c++) {
+        const tone = clueTone(maskRuns(colMask(c)), colClues[c], colSums[c]);
+        colClueEls[c].classList.toggle('done', tone === 'done');
+        colClueEls[c].classList.toggle('over', tone === 'over');
+        if (tone === 'over') overLines++;
+      }
+    }
+
+    function paintCell(i) {
+      const b = cells[i];
+      const s = state[i];
+      const r = Math.floor(i / n);
+      const c = i % n;
+      b.classList.toggle('is-filled', s === 1);
+      b.classList.toggle('is-marked', s === 2);
+      b.classList.toggle('hinted', i === hinted);
+      b.setAttribute('aria-label',
+        'Row ' + (r + 1) + ', column ' + (c + 1) + ', ' +
+        (s === 1 ? 'filled' : s === 2 ? 'marked empty' : 'empty') + '.'
+      );
+    }
+
+    function paintAll() {
+      for (let i = 0; i < n * n; i++) paintCell(i);
+    }
+
+    function updateStatus() {
+      if (done) return;
+      let filled = 0;
+      for (let i = 0; i < n * n; i++) if (state[i] === 1) filled++;
+      if (overLines > 0) {
+        setStatus(statusEl, filled + ' of ' + totalFilled + ' filled — a line has too many filled cells.', 'bad');
+      } else {
+        setStatus(statusEl, filled + ' of ' + totalFilled + ' cells filled.', '');
+      }
+    }
+
+    function isSolved() {
+      for (let r = 0; r < n; r++) {
+        if (!runsEqual(maskRuns(rowMask(r)), rowClues[r])) return false;
+      }
+      for (let c = 0; c < n; c++) {
+        if (!runsEqual(maskRuns(colMask(c)), colClues[c])) return false;
+      }
+      return true;
+    }
+
+    function completeIfSolved() {
+      if (done || !isSolved()) return false;
+      done = true;
+      for (let i = 0; i < n * n; i++) cells[i].disabled = true;
+      modeBtns.forEach(function (b) { b.disabled = true; });
+      setStatus(statusEl, 'Picture revealed — pixel perfect!', 'good');
+      cue(api, 'good');
+      declareWin(api);
+      return true;
+    }
+
+    function applyModeUI() {
+      modeBtns.forEach(function (btn) {
+        const active = btn.dataset.nonoMode === mode;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+    }
+
+    function setMode(next) {
+      if (done || next === mode) return;
+      mode = next;
+      applyModeUI();
+      cue(api, 'select');
+    }
+
+    modeBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () { setMode(btn.dataset.nonoMode); });
+    });
+
+    function clearHintMark() {
+      if (hinted === -1) return;
+      const old = hinted;
+      hinted = -1;
+      paintCell(old);
+    }
+
+    function onCell(i) {
+      if (done) return;
+      clearHintMark();
+      const cur = state[i];
+      if (mode === 'fill') {
+        state[i] = cur === 1 ? 0 : 1;
+        cue(api, cur === 1 ? 'erase' : 'tap');
+      } else {
+        state[i] = cur === 2 ? 0 : 2;
+        cue(api, cur === 2 ? 'erase' : 'tap');
+      }
+      paintCell(i);
+      flashClass(cells[i], 'pop', 220);
+      refreshClues();
+      if (completeIfSolved()) return;
+      updateStatus();
+    }
+
+    function hint() {
+      if (done) return { ok: false, message: 'The picture is already complete.' };
+      clearHintMark();
+      let target = -1;
+      let fillIt = false;
+      for (let i = 0; i < n * n; i++) {
+        const r = Math.floor(i / n);
+        const c = i % n;
+        if (solution[r][c] && state[i] !== 1) {
+          target = i;
+          fillIt = true;
+          break;
+        }
+      }
+      if (target === -1) {
+        for (let i = 0; i < n * n; i++) {
+          const r = Math.floor(i / n);
+          const c = i % n;
+          if (!solution[r][c] && state[i] === 1) {
+            target = i;
+            fillIt = false;
+            break;
+          }
+        }
+      }
+      if (target === -1) {
+        for (let i = 0; i < n * n; i++) {
+          const r = Math.floor(i / n);
+          const c = i % n;
+          if (!solution[r][c] && state[i] === 0) {
+            target = i;
+            fillIt = false;
+            break;
+          }
+        }
+      }
+      if (target === -1) return { ok: false, message: 'Nothing left to reveal.' };
+
+      state[target] = fillIt ? 1 : 2;
+      hinted = target;
+      paintCell(target);
+      flashClass(cells[target], 'pop', 220);
+      refreshClues();
+      const r = Math.floor(target / n);
+      const c = target % n;
+      const where = 'Row ' + (r + 1) + ', column ' + (c + 1);
+      const message = fillIt
+        ? where + ' belongs in the picture — filled in for you.'
+        : where + ' stays empty — marked with ×.';
+      if (completeIfSolved()) return { ok: true, message: message + ' That reveals the picture!' };
+      updateStatus();
+      return { ok: true, message: message };
+    }
+
+    function reset() {
+      state.fill(0);
+      hinted = -1;
+      done = false;
+      mode = 'fill';
+      for (let i = 0; i < n * n; i++) {
+        cells[i].disabled = false;
+        cells[i].classList.remove('pop');
+      }
+      modeBtns.forEach(function (b) { b.disabled = false; });
+      applyModeUI();
+      paintAll();
+      refreshClues();
+      updateStatus();
+    }
+
+    applyModeUI();
+    paintAll();
+    refreshClues();
+    updateStatus();
+
+    return { el: root, reset: reset, hint: hint };
+  }
+
+  /* ========================================================================
      6. 8-Puzzle — "Slide Shift"
      ======================================================================== */
 
@@ -2630,7 +3168,7 @@
      Registry
      ======================================================================== */
 
-  PW.PUZZLE_ORDER = ['sudoku', 'lights', 'code', 'mines', 'domino', 'slide', 'pipes'];
+  PW.PUZZLE_ORDER = ['sudoku', 'lights', 'code', 'mines', 'nonogram', 'slide', 'pipes'];
 
   PW.PUZZLES = {
     sudoku: {
@@ -2673,15 +3211,15 @@
       hardInstruction: 'Bonus size: a 5×5 minefield with 5 mines. Reveal all 20 safe tiles. Your first tap is safe; three booms reset the board.',
       create: createMines
     },
-    domino: {
-      title: 'Domino Tiling',
-      kind: 'Dominoes',
-      icon: 'domino',
+    nonogram: {
+      title: 'Pixel Logic',
+      kind: 'Nonogram',
+      icon: 'nonogram',
       accent: '#58dcc2',
-      how: 'Cover every open tile with dominoes by pairing up neighbours.',
-      instruction: 'Cover every open tile with dominoes. Tap two neighbouring tiles to place one, and tap a placed domino to lift it again.',
-      hardInstruction: 'Bonus size: the full 4×4 board with no gaps. Cover all sixteen tiles with eight dominoes. Tap a placed domino to lift it again.',
-      create: createDomino
+      how: 'Read the row and column clues to fill in the hidden pixel picture.',
+      instruction: 'Each number says how many filled cells run in a row or column, in order, with at least one gap between runs. Use Fill to paint cells and Mark × to rule out empty cells. Fill every cell of the picture.',
+      hardInstruction: 'Bonus size: a 7×7 nonogram. Read the row and column clues, paint cells with Fill and rule out gaps with Mark ×, until the hidden picture is complete.',
+      create: createNonogram
     },
     slide: {
       title: 'Slide Shift',
