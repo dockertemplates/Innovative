@@ -29,6 +29,7 @@
     chest: '<rect x="3.5" y="10" width="17" height="10" rx="2"/><path d="M4 10a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3M3.5 13h17"/><rect x="10.3" y="11.2" width="3.4" height="3.4" rx="0.8"/>',
     calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M7.5 13.5h2M11 13.5h2M14.5 13.5h2M7.5 17h2M11 17h2"/>',
     roller: '<rect x="3.5" y="3.5" width="14" height="6.5" rx="2"/><path d="M17.5 7h2A1.5 1.5 0 0 1 21 8.5v2a1.5 1.5 0 0 1-1.5 1.5H12a1.5 1.5 0 0 0-1.5 1.5V15"/><rect x="8.5" y="14.5" width="4" height="7" rx="1.5"/>',
+    share: '<path d="M12 15V3.5M8 7.5l4-4 4 4"/><path d="M5 12v6.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V12"/>',
     reset: '<path d="M3.5 12a8.5 8.5 0 1 0 2.8-6.3"/><path d="M3.5 4.2v5h5"/>',
     check: '<path d="M4.5 12.6l4.8 4.8L19.5 7"/>',
     arrowRight: '<path d="M4.5 12h15M13.5 6l6 6-6 6"/>',

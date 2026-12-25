@@ -431,6 +431,8 @@
   const wcText = $('wcText');
   const wcPrimary = $('wcPrimary');
   const wcSecondary = $('wcSecondary');
+  const wcShare = $('wcShare');
+  const wcShareIcon = $('wcShareIcon');
   const celebrateSheet = wallComplete.querySelector('.celebrate-sheet');
 
   const toastEl = $('toast');
@@ -869,6 +871,9 @@
           '<span class="complete-chip">' + streak + '-day streak</span>' +
           '<span class="complete-chip">' + total + ' bricks smashed all-time</span>' +
         '</div>' +
+        '<button type="button" class="btn btn-ghost btn-wide complete-share" data-share-score>' +
+          PW.icon('share') + '<span>Share score card</span>' +
+        '</button>' +
       '</section>';
   }
 
@@ -1569,10 +1574,96 @@
   }
 
   /* ------------------------------------------------------------------------
+     Shareable daily score card
+     ------------------------------------------------------------------------ */
+
+  function buildShareCard() {
+    const broken = wallsBrokenToday();
+    const bricks = totalSolvedToday();
+    const streak = displayedStreak();
+    return [
+      'Puzzle Walls · ' + longDateLabel(),
+      'Walls broken: ' + broken + '/' + WALL_COUNT,
+      'Bricks smashed: ' + bricks + '/' + TOTAL_PER_DAY,
+      'Streak: ' + streak + (streak === 1 ? ' day' : ' days')
+    ].join('\n');
+  }
+
+  function fallbackCopyText(text) {
+    const previous = document.activeElement;
+    let ok = false;
+    try {
+      const area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.top = '-1000px';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.focus();
+      area.select();
+      ok = document.execCommand('copy');
+      document.body.removeChild(area);
+    } catch (err) {
+      ok = false;
+    }
+    if (previous && typeof previous.focus === 'function' && document.contains(previous)) {
+      previous.focus({ preventScroll: true });
+    }
+    return ok;
+  }
+
+  function copyShareCard(text) {
+    function finish(ok) {
+      if (ok) {
+        toast('Score card copied — paste it anywhere.');
+        announce('Score card copied to clipboard.');
+      } else {
+        toast('Could not copy the score card.');
+      }
+    }
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(text).then(function () {
+        finish(true);
+      }).catch(function () {
+        finish(fallbackCopyText(text));
+      });
+      return;
+    }
+    finish(fallbackCopyText(text));
+  }
+
+  function shareScoreCard() {
+    const text = buildShareCard();
+    if (navigator.share) {
+      try {
+        const result = navigator.share({
+          title: 'Puzzle Walls score card',
+          text: text
+        });
+        if (result && typeof result.then === 'function') {
+          result.then(function () {
+            announce('Score card shared.');
+          }).catch(function (err) {
+            if (err && err.name === 'AbortError') return;
+            copyShareCard(text);
+          });
+        }
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    copyShareCard(text);
+  }
+
+  /* ------------------------------------------------------------------------
      Wall complete celebration
      ------------------------------------------------------------------------ */
 
   function openWallComplete(wallIndex) {
+    wcShare.hidden = practiceMode;
+
     if (isBonusWall(wallIndex)) {
       wcEyebrow.textContent = 'Bonus wall cleared';
       wcIcon.innerHTML = PW.icon('chest');
@@ -1687,6 +1778,10 @@
   }
 
   gameArea.addEventListener('click', function (event) {
+    if (event.target.closest('[data-share-score]')) {
+      shareScoreCard();
+      return;
+    }
     if (event.target.closest('[data-exit-practice]')) {
       exitPractice();
       return;
@@ -1768,6 +1863,7 @@
     }
   });
   wcSecondary.addEventListener('click', dismissCelebration);
+  wcShare.addEventListener('click', shareScoreCard);
   wallComplete.querySelector('.modal-backdrop').addEventListener('click', dismissCelebration);
 
   // Help modal.
@@ -1950,6 +2046,7 @@
     pzDone.setAttribute('aria-label', 'Close puzzle and go back to the wall');
     pzSuccessBadge.innerHTML = PW.icon('check');
     wcIcon.innerHTML = PW.icon('check');
+    wcShareIcon.innerHTML = PW.icon('share');
 
     helpTypes.innerHTML = TYPES.map(function (type) {
       const meta = PW.PUZZLES[type];
