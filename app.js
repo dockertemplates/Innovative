@@ -12,6 +12,7 @@
   const WALL_COUNT = 3;
   const BRICKS_PER_WALL = 7;
   const TOTAL_PER_DAY = WALL_COUNT * BRICKS_PER_WALL;
+  const HINTS_PER_WALL = 1;
   const TYPES = PW.PUZZLE_ORDER.slice();
   const REDUCED_MOTION = window.matchMedia
     ? window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -101,6 +102,7 @@
       walls: defaultWalls(),
       activeWall: 0,
       stats: defaultStats(),
+      hintsUsed: new Array(WALL_COUNT).fill(0),
       muted: false
     };
   }
@@ -131,11 +133,22 @@
     let activeWall = Number(data.activeWall);
     if (!Number.isInteger(activeWall) || activeWall < 0 || activeWall >= WALL_COUNT) activeWall = 0;
 
+    const hintsUsed = new Array(WALL_COUNT).fill(0);
+    if (Array.isArray(data.hintsUsed)) {
+      for (let w = 0; w < WALL_COUNT; w++) {
+        const used = Number(data.hintsUsed[w]);
+        hintsUsed[w] = Number.isFinite(used)
+          ? Math.min(HINTS_PER_WALL, Math.max(0, Math.floor(used)))
+          : 0;
+      }
+    }
+
     return {
       date: today,
       walls: walls,
       activeWall: activeWall,
       stats: base.stats,
+      hintsUsed: hintsUsed,
       muted: base.muted
     };
   }
@@ -187,6 +200,12 @@
   const pzSuccessTitle = $('pzSuccessTitle');
   const pzSuccessText = $('pzSuccessText');
   const pzClose = $('pzClose');
+  const pzHint = $('pzHint');
+  const pzHintIcon = $('pzHintIcon');
+  const pzHintCount = $('pzHintCount');
+  const pzHintNote = $('pzHintNote');
+  const pzHintNoteIcon = $('pzHintNoteIcon');
+  const pzHintText = $('pzHintText');
   const pzReset = $('pzReset');
   const pzDone = $('pzDone');
 
@@ -370,6 +389,10 @@
           break;
         case 'erase':
           tone(210, 0, 0.055, 'triangle', 0.028, 150);
+          break;
+        case 'hint':
+          tone(587.33, 0, 0.085, 'sine', 0.03);
+          tone(880, 0.075, 0.13, 'sine', 0.032);
           break;
         case 'good':
           tone(523.25, 0, 0.1, 'sine', 0.045);
@@ -691,6 +714,9 @@
       pzBody.hidden = false;
       pzSuccess.hidden = true;
       pzClose.disabled = false;
+      pzHint.disabled = true;
+      pzHintNote.hidden = true;
+      pzHintText.textContent = '';
       pzReset.disabled = false;
       pzDone.disabled = false;
       pzDone.textContent = 'Back to wall';
@@ -718,6 +744,66 @@
 
   function findBrickEl(wallIndex, brickIndex) {
     return gameArea.querySelector('.brick[data-wall="' + wallIndex + '"][data-brick="' + brickIndex + '"]');
+  }
+
+  function hintsLeftForWall(wallIndex) {
+    const used = state.hintsUsed && state.hintsUsed[wallIndex] ? state.hintsUsed[wallIndex] : 0;
+    return Math.max(0, HINTS_PER_WALL - used);
+  }
+
+  function updatePuzzleHintButton() {
+    const cb = currentBrick;
+    const left = cb ? hintsLeftForWall(cb.wallIndex) : 0;
+    const canHint = !!cb && !cb.won && left > 0 && cb.instance && typeof cb.instance.hint === 'function';
+    pzHint.disabled = !canHint;
+    pzHint.classList.toggle('is-empty', left <= 0);
+    pzHintCount.textContent = String(left);
+    if (left > 0) {
+      pzHint.setAttribute('aria-label', 'Use this wall\'s free hint, ' + left + ' left');
+      pzHint.setAttribute('title', 'One free hint per wall');
+    } else {
+      pzHint.setAttribute('aria-label', 'No hints left on this wall');
+      pzHint.setAttribute('title', 'Hint already used on this wall');
+    }
+  }
+
+  function useHint() {
+    const cb = currentBrick;
+    if (!cb || cb.won || !cb.instance || typeof cb.instance.hint !== 'function') return;
+    const wall = cb.wallIndex;
+    if (hintsLeftForWall(wall) <= 0) {
+      updatePuzzleHintButton();
+      return;
+    }
+
+    // Reserve the wall's hint first: a hint can finish the puzzle and save state immediately.
+    if (!Array.isArray(state.hintsUsed)) state.hintsUsed = new Array(WALL_COUNT).fill(0);
+    state.hintsUsed[wall] = (state.hintsUsed[wall] || 0) + 1;
+
+    let result = null;
+    try {
+      result = cb.instance.hint();
+    } catch (err) {
+      console.error('Hint failed:', err);
+      result = null;
+    }
+
+    if (!result || result.ok === false) {
+      state.hintsUsed[wall] = Math.max(0, (state.hintsUsed[wall] || 1) - 1);
+      saveState();
+      pzHintText.textContent = (result && result.message) ? result.message : 'No hint available right now.';
+      pzHintNote.hidden = false;
+      updatePuzzleHintButton();
+      return;
+    }
+
+    const message = result.message || 'Hint applied.';
+    cb.instance.hintMessage = message;
+    saveState();
+    pzHintText.textContent = message;
+    pzHintNote.hidden = false;
+    updatePuzzleHintButton();
+    if (!cb.won) playSfx('hint');
   }
 
   function openBrick(wallIndex, brickIndex) {
@@ -768,7 +854,14 @@
     pzReset.disabled = false;
     pzDone.disabled = false;
     pzDone.textContent = 'Back to wall';
+    pzHintNote.hidden = true;
+    pzHintText.textContent = '';
     pzBody.replaceChildren(instance.el);
+    updatePuzzleHintButton();
+    if (instance.hintMessage) {
+      pzHintText.textContent = instance.hintMessage;
+      pzHintNote.hidden = false;
+    }
 
     openModal(puzzleModal, 'puzzle', findBrickEl(wallIndex, brickIndex));
     playSfx('open');
@@ -797,6 +890,7 @@
       pzSuccessText.textContent = 'Brick smashed. ' + (BRICKS_PER_WALL - solvedNow) + ' bricks still standing on this wall.';
     }
     pzClose.disabled = true;
+    pzHint.disabled = true;
     pzReset.disabled = true;
     pzDone.disabled = true;
     pzDone.textContent = 'Shattering brick…';
@@ -943,9 +1037,14 @@
   // Puzzle modal buttons and backdrop.
   pzClose.addEventListener('click', function () { closePuzzleModal(false); });
   pzDone.addEventListener('click', function () { closePuzzleModal(false); });
+  pzHint.addEventListener('click', useHint);
   pzReset.addEventListener('click', function () {
     if (!currentBrick || currentBrick.won) return;
     currentBrick.instance.reset();
+    currentBrick.instance.hintMessage = '';
+    pzHintNote.hidden = true;
+    pzHintText.textContent = '';
+    updatePuzzleHintButton();
     playSfx('select');
   });
   puzzleModal.querySelector('.modal-backdrop').addEventListener('click', function () {
@@ -1082,7 +1181,9 @@
     helpBtn.innerHTML = PW.icon('help');
     pzClose.innerHTML = PW.icon('close');
     helpClose.innerHTML = PW.icon('close');
-    pzReset.innerHTML = PW.icon('reset') + '<span>Restart puzzle</span>';
+    pzHintIcon.innerHTML = PW.icon('bulb');
+    pzHintNoteIcon.innerHTML = PW.icon('bulb');
+    pzReset.innerHTML = PW.icon('reset') + '<span>Restart</span>';
     pzReset.setAttribute('aria-label', 'Restart this puzzle');
     pzDone.setAttribute('aria-label', 'Close puzzle and go back to the wall');
     pzSuccessBadge.innerHTML = PW.icon('check');

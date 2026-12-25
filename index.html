@@ -70,6 +70,10 @@
         <button class="icon-btn pz-close" id="pzClose" type="button" aria-label="Back to wall"></button>
       </header>
       <p class="pz-instruction" id="pzInstruction"></p>
+      <div class="pz-hint-note" id="pzHintNote" role="status" aria-live="polite" hidden>
+        <span class="pz-hint-note-icon" id="pzHintNoteIcon" aria-hidden="true"></span>
+        <p id="pzHintText"></p>
+      </div>
       <div class="pz-stage" id="pzStage">
         <div class="pz-body" id="pzBody"></div>
         <div class="pz-success" id="pzSuccess" hidden>
@@ -80,6 +84,11 @@
         </div>
       </div>
       <footer class="pz-foot">
+        <button class="btn pz-hint" id="pzHint" type="button">
+          <span class="pz-hint-icon" id="pzHintIcon" aria-hidden="true"></span>
+          <span>Hint</span>
+          <span class="hint-badge" id="pzHintCount">1</span>
+        </button>
         <button class="btn btn-ghost" id="pzReset" type="button"></button>
         <button class="btn btn-primary" id="pzDone" type="button">Back to wall</button>
       </footer>
@@ -103,6 +112,7 @@
           <li><span class="step-num">2</span><p><strong>Solve the puzzle.</strong> The brick shatters, leaving a gap. Close it halfway and it will be waiting for you when you come back.</p></li>
           <li><span class="step-num">3</span><p><strong>Break the whole wall.</strong> Smash all seven bricks in a wall to bring it down.</p></li>
           <li><span class="step-num">4</span><p><strong>Three walls a day.</strong> That's 21 puzzles — seven different kinds, one of each per wall. New walls arrive at midnight.</p></li>
+          <li><span class="step-num">5</span><p><strong>Stuck? Use a hint.</strong> Every wall comes with one free hint. Use it from any puzzle on that wall — it shows one useful next step. Hints refresh with the walls at midnight.</p></li>
         </ol>
         <h3 class="help-subtitle">The seven hidden puzzles</h3>
         <ul class="help-types" id="helpTypes"></ul>

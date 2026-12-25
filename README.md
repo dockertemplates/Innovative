@@ -9,7 +9,8 @@ Open `index.html` in a browser, or press **Run** in FreeMilk. There is no build 
 - Tap a brick to reveal its hidden puzzle.
 - Solve it to smash the brick. Closing a puzzle halfway keeps your progress for that visit.
 - Break all seven bricks in a wall to topple it.
-- Three walls per day, 21 puzzles maximum. Progress, streak and sound preference are saved on the device.
+- Stuck? Every wall includes one free hint. Use the **Hint** button inside any puzzle on that wall; hints refresh with the walls at midnight.
+- Three walls per day, 21 puzzles maximum. Progress, hints used, streak and sound preference are saved on the device.
 
 ## The seven hidden puzzles
 
@@ -29,6 +30,7 @@ Open `index.html` in a browser, or press **Run** in FreeMilk. There is no build 
 - **Fair daily seeds:** Each wall's puzzle order and each puzzle's layout come from a seeded generator tied to the date, wall and brick. Reloading gives the same puzzles; nobody gets a dud hand.
 - **Seven different puzzles per wall:** Every wall holds a shuffled set of all seven puzzle types, one each, so each day has 21 puzzles with every type appearing three times.
 - **Guaranteed solvable:** Every generator builds from a solved state or verifies uniqueness/solvability before presenting the puzzle.
+- **One hint per wall:** Hint use is stored per wall in the daily save. Each puzzle's hint gives one useful next step (such as filling a correct Sudoku digit, opening a safe mine tile, crossing an absent code digit off the keypad, marking a needed switch, tile, domino or pipe, or highlighting the next slide) and the wall's hint allowance resets at midnight.
 - **Saving:** Progress is kept in `localStorage` under `puzzle-walls-v1`; streaks and all-time brick counts carry across days.
 - **No network:** Icons, sounds (Web Audio) and visuals are made in the browser. Nothing is fetched.
 

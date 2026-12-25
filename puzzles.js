@@ -251,6 +251,7 @@
     const rng = PW.rngFromSeed(seed);
     const generated = sudokuGenerate(rng);
     const puzzle = generated.puzzle;
+    const solution = generated.solution;
 
     const root = makeRoot('sudoku-root');
     root.innerHTML =
@@ -301,6 +302,7 @@
 
     let user = puzzle.map(function (row) { return row.slice(); });
     let selected = null;
+    let hintCell = null;
     let done = false;
 
     function firstEmpty() {
@@ -378,6 +380,7 @@
             b.textContent = v ? String(v) : '';
             b.disabled = done;
             b.classList.toggle('selected', !done && !!selected && selected.r === r && selected.c === c);
+            b.classList.toggle('hinted', !!hintCell && hintCell.r === r && hintCell.c === c && v === solution[r][c]);
             if (!v) remaining++;
           }
           b.classList.toggle('conflict', !!bad[r][c]);
@@ -393,6 +396,17 @@
         else setStatus(statusEl, remaining === 1 ? 'One tile left.' : remaining + ' tiles left.', '');
       }
       return { bad: bad, anyBad: anyBad, remaining: remaining };
+    }
+
+    function completeIfSolved(state) {
+      if (done || !state || state.remaining !== 0 || state.anyBad) return false;
+      done = true;
+      selected = null;
+      render();
+      setStatus(statusEl, 'Solved! Every row, column and box checks out.', 'good');
+      cue(api, 'good');
+      declareWin(api);
+      return true;
     }
 
     function place(digit) {
@@ -412,15 +426,7 @@
       if (digit !== 0) flashClass(cells[r][c], 'pop', 240);
 
       const state = render();
-      if (state.remaining === 0 && !state.anyBad) {
-        done = true;
-        selected = null;
-        render();
-        setStatus(statusEl, 'Solved! Every row, column and box checks out.', 'good');
-        cue(api, 'good');
-        declareWin(api);
-        return;
-      }
+      if (completeIfSolved(state)) return;
 
       if (digit !== 0 && state.remaining > 0 && !state.anyBad) {
         const next = nextEmptyAfter(r, c);
@@ -455,9 +461,36 @@
       }
     });
 
+    function hint() {
+      if (done) return { ok: false, message: 'This grid is already solved.' };
+      let target = null;
+      for (let r = 0; r < 4 && !target; r++) {
+        for (let c = 0; c < 4; c++) {
+          if (puzzle[r][c]) continue;
+          if (user[r][c] !== solution[r][c]) {
+            target = { r: r, c: c, value: solution[r][c] };
+            break;
+          }
+        }
+      }
+      if (!target) return { ok: false, message: 'Nothing left to reveal.' };
+
+      user[target.r][target.c] = target.value;
+      hintCell = { r: target.r, c: target.c };
+      selected = nextEmptyAfter(target.r, target.c) || { r: target.r, c: target.c };
+      const state = render();
+      flashClass(cells[target.r][target.c], 'pop', 240);
+      const where = 'Row ' + (target.r + 1) + ', column ' + (target.c + 1) + ' is ' + target.value + '.';
+      if (completeIfSolved(state)) {
+        return { ok: true, message: where + ' That fills the grid!' };
+      }
+      return { ok: true, message: where + ' Filled it in for you.' };
+    }
+
     function reset() {
       user = puzzle.map(function (row) { return row.slice(); });
       selected = firstEmpty();
+      hintCell = null;
       done = false;
       render();
     }
@@ -465,7 +498,7 @@
     selected = firstEmpty();
     render();
 
-    return { el: root, reset: reset };
+    return { el: root, reset: reset, hint: hint };
   }
 
   /* ========================================================================
@@ -507,6 +540,7 @@
     if (initial.every(Boolean)) pressLight(initial, 4);
 
     let lights = initial.slice();
+    let hinted = -1;
     let done = false;
 
     const root = makeRoot('lights-root');
@@ -532,6 +566,7 @@
       for (let i = 0; i < 9; i++) {
         const on = lights[i];
         buttons[i].classList.toggle('on', on);
+        buttons[i].classList.toggle('hint-glow', i === hinted);
         buttons[i].setAttribute('aria-pressed', on ? 'true' : 'false');
         buttons[i].setAttribute('aria-label', 'Light ' + (i + 1) + ', ' + (on ? 'lit' : 'off'));
       }
@@ -545,6 +580,7 @@
 
     function toggle(idx) {
       if (done) return;
+      hinted = -1;
       pressLight(lights, idx);
       cue(api, 'tap');
       paint(idx);
@@ -558,8 +594,28 @@
       }
     }
 
+    function hint() {
+      if (done) return { ok: false, message: 'The fuse box is already lit.' };
+      for (let mask = 1; mask < 512; mask++) {
+        const arr = lights.slice();
+        for (let i = 0; i < 9; i++) {
+          if (mask & (1 << i)) pressLight(arr, i);
+        }
+        if (!arr.every(Boolean)) continue;
+        for (let i = 0; i < 9; i++) {
+          if (mask & (1 << i)) {
+            hinted = i;
+            paint();
+            return { ok: true, message: 'Tap switch ' + (i + 1) + ' next — it is part of a route to all nine lit.' };
+          }
+        }
+      }
+      return { ok: false, message: 'No hint found for this board.' };
+    }
+
     function reset() {
       lights = initial.slice();
+      hinted = -1;
       done = false;
       buttons.forEach(function (b) { b.classList.remove('just-on'); });
       paint();
@@ -569,7 +625,7 @@
     paint();
     updateOffStatus();
 
-    return { el: root, reset: reset };
+    return { el: root, reset: reset, hint: hint };
   }
 
   /* ========================================================================
@@ -607,6 +663,7 @@
     let current = [];
     let triesLeft = MAX_TRIES;
     let history = [];
+    const ruledOut = new Set();
     let done = false;
 
     const root = makeRoot('code-root');
@@ -646,8 +703,11 @@
       const blocked = done || triesLeft <= 0;
       keys.forEach(function (key) {
         const d = Number(key.dataset.digit);
-        key.disabled = blocked;
+        const isOut = ruledOut.has(d);
+        key.disabled = blocked || isOut;
         key.classList.toggle('used', current.indexOf(d) !== -1);
+        key.classList.toggle('ruled-out', isOut);
+        key.setAttribute('aria-label', isOut ? 'Digit ' + d + ', not in the code' : 'Digit ' + d);
       });
       delBtn.disabled = blocked || current.length === 0;
       checkBtn.disabled = blocked || current.length !== 3;
@@ -694,6 +754,7 @@
 
     function addDigit(d) {
       if (done || triesLeft <= 0) return;
+      if (ruledOut.has(d)) return;
       if (current.length >= 3 || current.indexOf(d) !== -1) return;
       current.push(d);
       cue(api, 'tap');
@@ -758,6 +819,27 @@
       }
     });
 
+    function hint() {
+      if (done) return { ok: false, message: 'The code is already cracked.' };
+      let absent = -1;
+      for (let d = 1; d <= 6; d++) {
+        if (secret.indexOf(d) === -1 && !ruledOut.has(d)) {
+          absent = d;
+          break;
+        }
+      }
+      if (absent === -1) return { ok: false, message: 'No more digits to rule out.' };
+
+      ruledOut.add(absent);
+      const removed = current.indexOf(absent) !== -1;
+      if (removed) current = current.filter(function (d) { return d !== absent; });
+      refresh();
+      return {
+        ok: true,
+        message: absent + ' is not in the code — I crossed it off the keypad.' + (removed ? ' It was removed from your current guess.' : '')
+      };
+    }
+
     function reset() {
       current = [];
       triesLeft = MAX_TRIES;
@@ -770,7 +852,7 @@
     refresh();
     updateStatus();
 
-    return { el: root, reset: reset };
+    return { el: root, reset: reset, hint: hint };
   }
 
   /* ========================================================================
@@ -992,11 +1074,47 @@
 
     resetBoard(false);
 
+    function hint() {
+      if (done) return { ok: false, message: 'The minefield is already cleared.' };
+      if (locked) return { ok: false, message: 'Hold on — the board is resetting.' };
+
+      let idx = -1;
+      if (!mines) {
+        idx = 5;
+        placeMines(idx);
+      } else {
+        let bestScore = -1;
+        for (let i = 0; i < TOTAL; i++) {
+          if (revealed[i] || exploded[i] || mines.has(i)) continue;
+          const n = adjacentMines(i);
+          const score = n > 0 ? 100 + n : 0;
+          if (score > bestScore) {
+            bestScore = score;
+            idx = i;
+          }
+        }
+        if (idx === -1) return { ok: false, message: 'No covered safe tiles left.' };
+      }
+
+      const before = revealedSafe;
+      revealSafe(idx);
+      const gained = revealedSafe - before;
+      if (gained <= 0) return { ok: false, message: 'No safe tile could be opened.' };
+
+      const where = rowCol(idx).toLowerCase();
+      return {
+        ok: true,
+        message: gained > 1
+          ? 'Opened a safe patch around ' + where + ' — ' + gained + ' tiles revealed.'
+          : 'Opened a safe tile at ' + where + '.'
+      };
+    }
+
     function reset() {
       resetBoard(false);
     }
 
-    return { el: root, reset: reset };
+    return { el: root, reset: reset, hint: hint };
   }
 
   /* ========================================================================
@@ -1058,6 +1176,7 @@
 
     const openSet = new Set();
     for (let i = 0; i < 16; i++) if (!blocked.has(i)) openSet.add(i);
+    const openList = Array.from(openSet);
     const dominoesNeeded = openSet.size / 2;
 
     const root = makeRoot('domino-root');
@@ -1114,6 +1233,95 @@
       return placed.some(function (p) { return p.a === i || p.b === i; });
     }
 
+    function tileRemaining(usedCells) {
+      const used = new Set(usedCells);
+      const pairs = [];
+      function search() {
+        let first = -1;
+        for (let k = 0; k < openList.length; k++) {
+          if (!used.has(openList[k])) {
+            first = openList[k];
+            break;
+          }
+        }
+        if (first === -1) return true;
+        const r = first >> 2;
+        const c = first & 3;
+        const candidates = [];
+        if (c < 3 && openSet.has(first + 1) && !used.has(first + 1)) candidates.push(first + 1);
+        if (r < 3 && openSet.has(first + 4) && !used.has(first + 4)) candidates.push(first + 4);
+        for (let k = 0; k < candidates.length; k++) {
+          const nb = candidates[k];
+          used.add(first);
+          used.add(nb);
+          pairs.push([first, nb]);
+          if (search()) return true;
+          pairs.pop();
+          used.delete(first);
+          used.delete(nb);
+        }
+        return false;
+      }
+      return search() ? pairs : null;
+    }
+
+    function clearHintMarks() {
+      for (let i = 0; i < 16; i++) {
+        if (slots[i]) slots[i].classList.remove('hint-target');
+      }
+      placed.forEach(function (p) {
+        if (p.el) p.el.classList.remove('hint-lift');
+      });
+    }
+
+    function cellName(i) {
+      return 'row ' + ((i >> 2) + 1) + ', column ' + ((i & 3) + 1);
+    }
+
+    function hint() {
+      if (done) return { ok: false, message: 'The board is already tiled.' };
+      clearHintMarks();
+
+      const usedNow = [];
+      placed.forEach(function (p) {
+        usedNow.push(p.a, p.b);
+      });
+      const completion = tileRemaining(usedNow);
+      if (completion && completion.length > 0) {
+        const pair = completion[0];
+        if (slots[pair[0]]) slots[pair[0]].classList.add('hint-target');
+        if (slots[pair[1]]) slots[pair[1]].classList.add('hint-target');
+        return { ok: true, message: 'Try pairing ' + cellName(pair[0]) + ' with ' + cellName(pair[1]) + '.' };
+      }
+
+      if (placed.length === 0) return { ok: false, message: 'No tiling found from here.' };
+
+      const count = placed.length;
+      let best = null;
+      for (let mask = 1; mask < (1 << count); mask++) {
+        const lifted = [];
+        const kept = [];
+        for (let i = 0; i < count; i++) {
+          if (mask & (1 << i)) lifted.push(i);
+          else kept.push(placed[i].a, placed[i].b);
+        }
+        if (best && lifted.length >= best.length) continue;
+        if (tileRemaining(kept)) best = lifted;
+      }
+      if (!best) return { ok: false, message: 'Lift a domino or two and try again.' };
+
+      best.forEach(function (index) {
+        const el = placed[index].el;
+        if (el) el.classList.add('hint-lift');
+      });
+      return {
+        ok: true,
+        message: best.length === 1
+          ? 'Lift the highlighted domino — the rest can be tiled from there.'
+          : 'Lift the ' + best.length + ' highlighted dominoes — the rest can be tiled after that.'
+      };
+    }
+
     function refreshSlots() {
       for (let i = 0; i < 16; i++) {
         const b = slots[i];
@@ -1142,6 +1350,7 @@
 
     function liftDomino(tile) {
       if (done) return;
+      clearHintMarks();
       const index = placed.findIndex(function (p) { return p.el === tile; });
       if (index === -1) return;
       placed[index].el.remove();
@@ -1197,6 +1406,7 @@
 
     function onSlot(idx) {
       if (done) return;
+      clearHintMarks();
       if (!openSet.has(idx) || isOccupied(idx)) return;
       if (selected === null) {
         selected = idx;
@@ -1223,6 +1433,7 @@
     }
 
     function reset() {
+      clearHintMarks();
       placed.forEach(function (p) { p.el.remove(); });
       placed = [];
       selected = null;
@@ -1235,7 +1446,7 @@
     refreshSlots();
     updateStatus();
 
-    return { el: root, reset: reset };
+    return { el: root, reset: reset, hint: hint };
   }
 
   /* ========================================================================
@@ -1277,11 +1488,104 @@
     return arr;
   }
 
+  function slideNextMove(startArray) {
+    const goalKey = SLIDE_SOLVED.join('');
+    const start = startArray.slice();
+    const startKey = start.join('');
+    if (startKey === goalKey) return 0;
+
+    function heur(a) {
+      let sum = 0;
+      for (let i = 0; i < 9; i++) {
+        const v = a[i];
+        if (!v) continue;
+        const t = v - 1;
+        sum += Math.abs(Math.floor(i / 3) - Math.floor(t / 3)) + Math.abs((i % 3) - (t % 3));
+      }
+      return sum;
+    }
+
+    const heap = [];
+    function heapPush(node) {
+      heap.push(node);
+      let i = heap.length - 1;
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (heap[p].f <= heap[i].f) break;
+        const tmp = heap[p];
+        heap[p] = heap[i];
+        heap[i] = tmp;
+        i = p;
+      }
+    }
+    function heapPop() {
+      const top = heap[0];
+      const last = heap.pop();
+      if (heap.length) {
+        heap[0] = last;
+        let i = 0;
+        while (true) {
+          const l = 2 * i + 1;
+          const r = l + 1;
+          let small = i;
+          if (l < heap.length && heap[l].f < heap[small].f) small = l;
+          if (r < heap.length && heap[r].f < heap[small].f) small = r;
+          if (small === i) break;
+          const tmp = heap[small];
+          heap[small] = heap[i];
+          heap[i] = tmp;
+          i = small;
+        }
+      }
+      return top;
+    }
+
+    const gScore = new Map();
+    const parent = new Map();
+    const closed = new Set();
+    gScore.set(startKey, 0);
+    heapPush({ f: heur(start), g: 0, state: start, blank: start.indexOf(0) });
+
+    while (heap.length) {
+      const node = heapPop();
+      const key = node.state.join('');
+      if (closed.has(key)) continue;
+      closed.add(key);
+      if (key === goalKey) {
+        let cur = key;
+        let firstTile = 0;
+        while (cur !== startKey) {
+          const p = parent.get(cur);
+          if (!p) return 0;
+          firstTile = p.tile;
+          cur = p.prev;
+        }
+        return firstTile;
+      }
+      const neighbours = slideNeighbours(node.blank);
+      for (let k = 0; k < neighbours.length; k++) {
+        const nb = neighbours[k];
+        const next = node.state.slice();
+        const moved = next[nb];
+        next[node.blank] = moved;
+        next[nb] = 0;
+        const nk = next.join('');
+        const ng = node.g + 1;
+        if (gScore.has(nk) && gScore.get(nk) <= ng) continue;
+        gScore.set(nk, ng);
+        parent.set(nk, { prev: key, tile: moved });
+        heapPush({ f: ng + heur(next), g: ng, state: next, blank: nb });
+      }
+    }
+    return 0;
+  }
+
   function createSlide(seed, api) {
     const rng = PW.rngFromSeed(seed);
     const initial = slideScramble(rng);
     let tiles = initial.slice();
     let moves = 0;
+    let hintedTile = 0;
     let done = false;
 
     const root = makeRoot('slide-root');
@@ -1331,12 +1635,28 @@
       movesEl.textContent = 'Moves: ' + moves;
     }
 
+    function clearHint() {
+      if (hintedTile && tileEls[hintedTile]) tileEls[hintedTile].classList.remove('hint-target');
+      hintedTile = 0;
+    }
+
+    function hint() {
+      if (done) return { ok: false, message: 'The tiles are already in order.' };
+      const next = slideNextMove(tiles);
+      if (!next) return { ok: false, message: 'No next move found.' };
+      clearHint();
+      hintedTile = next;
+      tileEls[next].classList.add('hint-target');
+      return { ok: true, message: 'Slide tile ' + next + ' next.' };
+    }
+
     function slide(num) {
       if (done) return;
       const idx = tiles.indexOf(num);
       const blank = tiles.indexOf(0);
       const distance = Math.abs(Math.floor(idx / 3) - Math.floor(blank / 3)) + Math.abs((idx % 3) - (blank % 3));
       if (distance !== 1) return;
+      clearHint();
       tiles[blank] = num;
       tiles[idx] = 0;
       moves++;
@@ -1355,6 +1675,7 @@
       tiles = initial.slice();
       moves = 0;
       done = false;
+      clearHint();
       layout(false);
       updateMoves();
       setStatus(hintEl, 'Tap a tile next to the gap to slide it.', '');
@@ -1364,7 +1685,7 @@
     updateMoves();
     setStatus(hintEl, 'Tap a tile next to the gap to slide it.', '');
 
-    return { el: root, reset: reset };
+    return { el: root, reset: reset, hint: hint };
   }
 
   /* ========================================================================
@@ -1480,6 +1801,7 @@
     }
 
     let masks = initialMasks.slice();
+    let hintedIdx = -1;
     let done = false;
 
     function connectedSet() {
@@ -1580,13 +1902,22 @@
       for (let i = 0; i < 16; i++) cells[i].classList.toggle('is-live', live.has(i));
     }
 
+    function paintHint() {
+      for (let i = 0; i < 16; i++) cells[i].classList.toggle('hint-glow', i === hintedIdx);
+    }
+
     function paintAll() {
       for (let i = 0; i < 16; i++) paintCell(i);
       paintLive();
+      paintHint();
     }
 
     function turnPipe(idx) {
       if (done) return;
+      if (hintedIdx !== -1) {
+        hintedIdx = -1;
+        paintHint();
+      }
       masks[idx] = rotatePipe(masks[idx]);
       paintCell(idx);
       flashClass(cells[idx], 'spin', 200);
@@ -1602,8 +1933,72 @@
       }
     }
 
+    function hint() {
+      if (done) return { ok: false, message: 'The circuit is already complete.' };
+
+      const masksFor = masks.map(function (m) {
+        const arr = [m];
+        for (let k = 1; k < 4; k++) arr.push(rotatePipe(arr[k - 1]));
+        return arr;
+      });
+      let solution = null;
+
+      function walk(cur, curDelta, visited, path) {
+        if (cur === endIdx) {
+          if (masksFor[cur][curDelta] & PIPE_E) {
+            solution = path.slice();
+            return true;
+          }
+          return false;
+        }
+        const r = cur >> 2;
+        const c = cur & 3;
+        const mask = masksFor[cur][curDelta];
+        for (let k = 0; k < PIPE_DIRS.length; k++) {
+          const dir = PIPE_DIRS[k];
+          if (!(mask & dir.bit)) continue;
+          const nr = r + dir.dr;
+          const nc = c + dir.dc;
+          if (nr < 0 || nr > 3 || nc < 0 || nc > 3) continue;
+          const next = nr * 4 + nc;
+          if (visited.has(next)) continue;
+          for (let dnext = 0; dnext < 4; dnext++) {
+            if (!(masksFor[next][dnext] & dir.opposite)) continue;
+            visited.add(next);
+            path.push([next, dnext]);
+            if (walk(next, dnext, visited, path)) return true;
+            path.pop();
+            visited.delete(next);
+          }
+        }
+        return false;
+      }
+
+      for (let ds = 0; ds < 4 && !solution; ds++) {
+        if (!(masksFor[startIdx][ds] & PIPE_W)) continue;
+        const visited = new Set([startIdx]);
+        const path = [[startIdx, ds]];
+        walk(startIdx, ds, visited, path);
+      }
+
+      if (!solution) return { ok: false, message: 'No connecting route found from here.' };
+
+      for (let k = 0; k < solution.length; k++) {
+        const idx = solution[k][0];
+        const taps = solution[k][1];
+        if (taps > 0) {
+          hintedIdx = idx;
+          paintHint();
+          const times = taps === 1 ? 'once' : taps === 2 ? 'twice' : 'three times';
+          return { ok: true, message: 'Rotate the highlighted pipe ' + times + ' to link the circuit.' };
+        }
+      }
+      return { ok: false, message: 'No pipe needs turning right now.' };
+    }
+
     function reset() {
       masks = initialMasks.slice();
+      hintedIdx = -1;
       done = false;
       paintAll();
       setStatus(statusEl, 'Power is not connected yet. Rotate the pipes.', '');
@@ -1612,7 +2007,7 @@
     paintAll();
     setStatus(statusEl, 'Power is not connected yet. Rotate the pipes.', '');
 
-    return { el: root, reset: reset };
+    return { el: root, reset: reset, hint: hint };
   }
 
   /* ========================================================================
