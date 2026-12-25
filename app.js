@@ -103,6 +103,42 @@
     }
   }
 
+  function dateFromKey(key) {
+    const parts = String(key).split('-').map(Number);
+    return new Date(parts[0] || 1970, (parts[1] || 1) - 1, parts[2] || 1, 12, 0, 0);
+  }
+
+  function dateLabelFromKey(key) {
+    try {
+      return dateFromKey(key).toLocaleDateString(undefined, {
+        weekday: 'long',
+        month: 'long',
+        day: 'numeric'
+      });
+    } catch (err) {
+      return key;
+    }
+  }
+
+  function formatDayRange(first, last) {
+    try {
+      const sameYear = first.getFullYear() === last.getFullYear();
+      const firstStr = first.toLocaleDateString(undefined, {
+        month: 'short',
+        day: 'numeric',
+        year: sameYear ? undefined : 'numeric'
+      });
+      const lastStr = last.toLocaleDateString(undefined, {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric'
+      });
+      return firstStr + ' – ' + lastStr;
+    } catch (err) {
+      return dateKeyFor(first) + ' – ' + dateKeyFor(last);
+    }
+  }
+
   function defaultWalls() {
     const walls = [];
     for (let w = 0; w < WALL_COUNT; w++) walls.push(new Array(BRICKS_PER_WALL).fill(false));
@@ -111,6 +147,43 @@
 
   function defaultStats() {
     return { totalSolved: 0, streak: 0, lastSolvedDate: null };
+  }
+
+  function countBrokenWalls(walls) {
+    if (!Array.isArray(walls)) return 0;
+    let count = 0;
+    for (let w = 0; w < WALL_COUNT; w++) {
+      const row = walls[w];
+      if (!Array.isArray(row)) continue;
+      let allDone = true;
+      for (let b = 0; b < BRICKS_PER_WALL; b++) {
+        if (!row[b]) {
+          allDone = false;
+          break;
+        }
+      }
+      if (allDone) count++;
+    }
+    return count;
+  }
+
+  function sanitizeHistory(data) {
+    const out = {};
+    if (!data || typeof data !== 'object') return out;
+    Object.keys(data).forEach(function (key) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return;
+      const n = Number(data[key]);
+      if (Number.isFinite(n)) out[key] = Math.min(WALL_COUNT, Math.max(0, Math.floor(n)));
+    });
+    return out;
+  }
+
+  function recordHistory(target) {
+    if (!target || !target.date) return;
+    if (!target.history || typeof target.history !== 'object') target.history = {};
+    const count = countBrokenWalls(target.walls);
+    const prev = Number(target.history[target.date]);
+    target.history[target.date] = Math.min(WALL_COUNT, Math.max(Number.isFinite(prev) ? prev : 0, count));
   }
 
   function freshWeekly() {
@@ -148,6 +221,7 @@
       stats: defaultStats(),
       hintsUsed: new Array(WALL_COUNT + 1).fill(0),
       weekly: freshWeekly(),
+      history: {},
       muted: false
     };
   }
@@ -157,6 +231,7 @@
     const weekStart = currentWeekStart();
     const seventhDay = isSeventhDay(new Date());
     base.weekly = sanitizeWeekly(data && data.weekly, weekStart, seventhDay);
+    base.history = sanitizeHistory(data && data.history);
     if (!data || typeof data !== 'object') return base;
 
     const statsIn = data.stats && typeof data.stats === 'object' ? data.stats : {};
@@ -198,6 +273,8 @@
       base.weekly.wallsBroken = Math.min(TOTAL_PER_DAY, Math.max(base.weekly.wallsBroken, brokenToday));
     }
 
+    base.history[today] = Math.min(WALL_COUNT, Math.max(Number(base.history[today]) || 0, countBrokenWalls(walls)));
+
     let activeWall = Number(data.activeWall);
     if (!Number.isInteger(activeWall) || activeWall < 0 || activeWall > BONUS_WALL_INDEX) activeWall = 0;
     if (activeWall === BONUS_WALL_INDEX && !base.weekly.unlocked) activeWall = 0;
@@ -219,6 +296,7 @@
       stats: base.stats,
       hintsUsed: hintsUsed,
       weekly: base.weekly,
+      history: base.history,
       muted: base.muted
     };
   }
@@ -234,8 +312,10 @@
   }
 
   function saveState() {
+    const target = practiceMode && savedDailyState ? savedDailyState : state;
+    recordHistory(target);
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(target));
     } catch (err) {
       /* private mode or full storage: the game still works for this visit */
     }
@@ -257,6 +337,7 @@
   const statsRow = $('statsRow');
   const soundBtn = $('soundBtn');
   const helpBtn = $('helpBtn');
+  const calendarBtn = $('calendarBtn');
 
   const puzzleModal = $('puzzleModal');
   const puzzleSheet = $('puzzleSheet');
@@ -286,6 +367,13 @@
   const helpDone = $('helpDone');
   const helpSheet = helpModal.querySelector('.help-sheet');
 
+  const calendarModal = $('calendarModal');
+  const calendarSheet = calendarModal.querySelector('.calendar-sheet');
+  const calRange = $('calRange');
+  const calGrid = $('calGrid');
+  const calClose = $('calClose');
+  const calDone = $('calDone');
+
   const wallComplete = $('wallComplete');
   const wcIcon = $('wcIcon');
   const wcEyebrow = $('wcEyebrow');
@@ -312,6 +400,8 @@
   let smashTimer = null;
   let toastTimer = null;
   let audioCtx = null;
+  let practiceMode = false;
+  let savedDailyState = null;
 
   /* ------------------------------------------------------------------------
      Small UI helpers
@@ -562,9 +652,7 @@
   }
 
   function wallsBrokenToday() {
-    let count = 0;
-    for (let w = 0; w < WALL_COUNT; w++) if (wallIsBroken(w)) count++;
-    return count;
+    return countBrokenWalls(state.walls);
   }
 
   function nextIncompleteWall(afterWall) {
@@ -609,7 +697,23 @@
     soundBtn.setAttribute('title', state.muted ? 'Sound is off' : 'Sound is on');
   }
 
+  function renderPracticeBar() {
+    dailyBar.classList.add('practice-bar');
+    const solved = totalSolvedToday();
+    dailyBar.innerHTML =
+      '<div class="daily-copy">' +
+        '<p class="eyebrow">Practice day</p>' +
+        '<p class="daily-title">' + dateLabelFromKey(state.date) + ' · ' + solved + ' / ' + TOTAL_PER_DAY + ' puzzles · today is untouched</p>' +
+      '</div>' +
+      '<button type="button" class="btn btn-ghost btn-small practice-exit" data-exit-practice>Exit practice</button>';
+  }
+
   function renderDailyBar() {
+    if (practiceMode) {
+      renderPracticeBar();
+      return;
+    }
+    dailyBar.classList.remove('practice-bar');
     const solved = totalSolvedToday();
     const broken = wallsBrokenToday();
     const percent = Math.round((solved / TOTAL_PER_DAY) * 100);
@@ -627,6 +731,7 @@
   }
 
   function renderWeeklyBar() {
+    if (practiceMode) return;
     const count = (state.weekly && state.weekly.wallsBroken) || 0;
     const max = TOTAL_PER_DAY;
     const percent = Math.round((count / max) * 100);
@@ -669,6 +774,7 @@
   }
 
   function renderStats() {
+    if (practiceMode) return;
     const streak = displayedStreak();
     const total = state.stats.totalSolved || 0;
     const broken = wallsBrokenToday();
@@ -685,6 +791,17 @@
   }
 
   function renderDailyComplete() {
+    if (practiceMode) {
+      gameArea.innerHTML =
+        '<section class="complete-card" aria-label="Practice day complete">' +
+          '<div class="complete-art">' + PW.icon('calendar') + '</div>' +
+          '<p class="eyebrow">Practice complete</p>' +
+          '<h2>This day is cleared.</h2>' +
+          '<p>You replayed all ' + TOTAL_PER_DAY + ' puzzles from ' + dateLabelFromKey(state.date) + '. Today\'s progress, streak and totals are untouched.</p>' +
+          '<button type="button" class="btn btn-primary btn-wide practice-complete-btn" data-exit-practice>Back to today</button>' +
+        '</section>';
+      return;
+    }
     const solved = totalSolvedToday();
     const streak = displayedStreak();
     const total = state.stats.totalSolved || 0;
@@ -789,7 +906,7 @@
   }
 
   function renderGameArea() {
-    if (state.activeWall === BONUS_WALL_INDEX && bonusUnlocked()) {
+    if (!practiceMode && state.activeWall === BONUS_WALL_INDEX && bonusUnlocked()) {
       renderBonusWall();
       return;
     }
@@ -865,6 +982,19 @@
 
   function renderAll() {
     renderSoundButton();
+    if (practiceMode) {
+      weeklyBar.hidden = true;
+      statsRow.hidden = true;
+      dailyBar.hidden = false;
+      renderPracticeBar();
+      renderGameArea();
+      updateCountdowns();
+      document.body.classList.toggle('modal-open', !!activeModal);
+      return;
+    }
+    weeklyBar.hidden = false;
+    statsRow.hidden = false;
+    dailyBar.hidden = false;
     renderDailyBar();
     renderWeeklyBar();
     renderGameArea();
@@ -879,12 +1009,146 @@
   }
 
   function focusWallControl(wallIndex) {
+    if (practiceMode) {
+      focusWallTab(wallIndex);
+      return;
+    }
     if (wallIndex === BONUS_WALL_INDEX) {
       const bonusBtn = weeklyBar.querySelector('[data-bonus-toggle]');
       if (bonusBtn) bonusBtn.focus({ preventScroll: true });
       return;
     }
     focusWallTab(wallIndex);
+  }
+
+  /* ------------------------------------------------------------------------
+     Calendar & practice mode
+     ------------------------------------------------------------------------ */
+
+  function renderCalendar() {
+    const base = practiceMode && savedDailyState ? savedDailyState : state;
+    const now = new Date();
+    const today = dateKeyFor(now);
+    const history = base.history && typeof base.history === 'object' ? base.history : {};
+    const todayCount = base.date === today
+      ? countBrokenWalls(base.walls)
+      : Math.min(WALL_COUNT, Math.max(0, Number(history[today]) || 0));
+
+    const first = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 13, 12, 0, 0);
+    const last = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0);
+    const gridStart = new Date(first.getFullYear(), first.getMonth(), first.getDate(), 12, 0, 0);
+    gridStart.setDate(gridStart.getDate() - ((gridStart.getDay() + 6) % 7)); // Monday of that week
+
+    const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    let html = weekdays.map(function (name) {
+      return '<span class="cal-weekday" aria-hidden="true">' + name + '</span>';
+    }).join('');
+
+    const cursor = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate(), 12, 0, 0);
+    const endTime = last.getTime();
+    const firstTime = first.getTime();
+    let guard = 0;
+
+    while (cursor.getTime() <= endTime && guard < 60) {
+      guard++;
+      const key = dateKeyFor(cursor);
+      if (cursor.getTime() < firstTime) {
+        html += '<span class="cal-day is-empty" aria-hidden="true"></span>';
+      } else {
+        const isToday = key === today;
+        const count = isToday ? todayCount : Math.min(WALL_COUNT, Math.max(0, Number(history[key]) || 0));
+        let marks = '<span class="cal-marks' + (count >= WALL_COUNT ? ' full' : '') + '" aria-hidden="true">';
+        for (let i = 0; i < WALL_COUNT; i++) marks += '<i' + (i < count ? ' class="on"' : '') + '></i>';
+        marks += '</span>';
+        const tag = isToday ? 'Today' : cursor.toLocaleDateString(undefined, { month: 'short' });
+        const dayNum = String(cursor.getDate());
+
+        if (isToday) {
+          html +=
+            '<div class="cal-day is-today" role="group" aria-current="date" aria-label="Today, ' + count + ' of ' + WALL_COUNT + ' walls broken">' +
+              '<span class="cal-tag">' + tag + '</span>' +
+              '<span class="cal-num">' + dayNum + '</span>' +
+              marks +
+            '</div>';
+        } else {
+          const practicing = practiceMode && state.date === key;
+          const longLabel = cursor.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+          const aria = longLabel + ', ' + count + ' of ' + WALL_COUNT + ' walls broken. ' +
+            (practicing ? 'Currently practicing. Tap to restart this practice day.' : 'Replay as practice.');
+          html +=
+            '<button type="button" class="cal-day' + (practicing ? ' is-practicing' : '') + '" data-practice-date="' + key + '" aria-label="' + aria + '">' +
+              '<span class="cal-tag">' + tag + '</span>' +
+              '<span class="cal-num">' + dayNum + '</span>' +
+              marks +
+            '</button>';
+        }
+      }
+      cursor.setDate(cursor.getDate() + 1);
+    }
+
+    calRange.textContent = formatDayRange(first, last);
+    calGrid.innerHTML = html;
+  }
+
+  function startPractice(dateKey) {
+    if (!dateKey || dateKey >= todayKey()) return;
+    if (practiceMode) {
+      state = savedDailyState;
+      savedDailyState = null;
+      practiceMode = false;
+    }
+
+    savedDailyState = state;
+    practiceMode = true;
+    puzzleCache.clear();
+    state = {
+      date: dateKey,
+      walls: defaultWalls(),
+      activeWall: 0,
+      stats: Object.assign({}, savedDailyState.stats),
+      hintsUsed: new Array(WALL_COUNT + 1).fill(0),
+      weekly: {
+        weekStart: currentWeekStart(),
+        wallsBroken: 0,
+        unlocked: false,
+        bonusBricks: new Array(BRICKS_PER_WALL).fill(false)
+      },
+      history: {},
+      muted: savedDailyState.muted
+    };
+
+    renderAll();
+    focusWallTab(0);
+    announce('Practice mode. Replaying ' + dateLabelFromKey(dateKey) + '. Today\'s progress is untouched.');
+  }
+
+  function exitPractice() {
+    if (!practiceMode || !savedDailyState) return;
+    closeAllModals();
+    state = savedDailyState;
+    savedDailyState = null;
+    practiceMode = false;
+    puzzleCache.clear();
+    renderAll();
+    focusWallControl(state.activeWall === BONUS_WALL_INDEX ? BONUS_WALL_INDEX : state.activeWall);
+    announce('Back to today.');
+  }
+
+  function openCalendar() {
+    if (activeModal) return;
+    renderCalendar();
+    openModal(calendarModal, 'calendar', calendarBtn);
+  }
+
+  function closeCalendar() {
+    if (!activeModal || activeModal.name !== 'calendar') return;
+    closeActiveModal(true);
+  }
+
+  function choosePracticeDay(dateKey) {
+    if (!dateKey || dateKey >= todayKey()) return;
+    if (activeModal && activeModal.name === 'calendar') closeActiveModal(false);
+    startPractice(dateKey);
   }
 
   /* ------------------------------------------------------------------------
@@ -1194,10 +1458,43 @@
       wcPrimary.dataset.nextWall = '';
       wcPrimary.dataset.allDone = 'false';
       wcPrimary.dataset.bonusDone = 'true';
+      wcPrimary.dataset.exitPractice = 'false';
 
       openModal(wallComplete, 'celebrate', null);
       if (!prefersReduced) launchConfetti();
       playSfx('victory');
+      return;
+    }
+
+    if (practiceMode) {
+      const pNext = nextIncompleteWall(wallIndex);
+      const pAllDone = totalSolvedToday() >= TOTAL_PER_DAY;
+      wcEyebrow.textContent = pAllDone ? 'Practice day cleared' : 'Practice wall ' + (wallIndex + 1) + ' broken';
+      wcIcon.innerHTML = PW.icon(pAllDone ? 'wall' : 'check');
+      if (pAllDone) {
+        wcTitle.textContent = 'You cleared this practice day.';
+        wcText.textContent = 'All 21 puzzles replayed. Today\'s progress, streak and totals are untouched.';
+        wcPrimary.textContent = 'Back to today';
+        wcSecondary.hidden = true;
+        wcPrimary.dataset.nextWall = '';
+        wcPrimary.dataset.allDone = 'false';
+        wcPrimary.dataset.exitPractice = 'true';
+      } else {
+        wcTitle.textContent = 'Seven bricks, zero survivors.';
+        wcText.textContent = 'Practice Wall ' + (wallIndex + 1) + ' is rubble.' +
+          (pNext !== -1 ? ' Practice Wall ' + (pNext + 1) + ' is waiting.' : '');
+        wcPrimary.textContent = pNext !== -1 ? 'Take on Wall ' + (pNext + 1) : 'Done';
+        wcSecondary.hidden = false;
+        wcSecondary.textContent = 'Stay on this wall';
+        wcPrimary.dataset.nextWall = pNext !== -1 ? String(pNext) : '';
+        wcPrimary.dataset.allDone = 'false';
+        wcPrimary.dataset.exitPractice = 'false';
+      }
+      wcPrimary.dataset.bonusDone = 'false';
+
+      openModal(wallComplete, 'celebrate', null);
+      if (!prefersReduced) launchConfetti();
+      playSfx(pAllDone ? 'victory' : 'wall');
       return;
     }
 
@@ -1225,6 +1522,7 @@
     wcPrimary.dataset.nextWall = next !== -1 ? String(next) : '';
     wcPrimary.dataset.allDone = allDone ? 'true' : 'false';
     wcPrimary.dataset.bonusDone = 'false';
+    wcPrimary.dataset.exitPractice = 'false';
 
     openModal(wallComplete, 'celebrate', null);
     if (!prefersReduced) launchConfetti();
@@ -1264,6 +1562,10 @@
   }
 
   gameArea.addEventListener('click', function (event) {
+    if (event.target.closest('[data-exit-practice]')) {
+      exitPractice();
+      return;
+    }
     if (event.target.closest('[data-bonus-toggle]')) {
       toggleBonusWall();
       return;
@@ -1317,6 +1619,11 @@
 
   // Celebration buttons and backdrop.
   wcPrimary.addEventListener('click', function () {
+    if (wcPrimary.dataset.exitPractice === 'true') {
+      closeActiveModal(false);
+      exitPractice();
+      return;
+    }
     if (wcPrimary.dataset.bonusDone === 'true') {
       closeActiveModal(false);
       renderAll();
@@ -1352,12 +1659,28 @@
   helpDone.addEventListener('click', closeHelp);
   helpModal.querySelector('.modal-backdrop').addEventListener('click', closeHelp);
 
+  // Calendar modal.
+  calendarBtn.addEventListener('click', openCalendar);
+  calClose.addEventListener('click', closeCalendar);
+  calDone.addEventListener('click', closeCalendar);
+  calendarModal.querySelector('.modal-backdrop').addEventListener('click', closeCalendar);
+  calGrid.addEventListener('click', function (event) {
+    const dayBtn = event.target.closest('[data-practice-date]');
+    if (dayBtn) choosePracticeDay(dayBtn.dataset.practiceDate);
+  });
+
+  dailyBar.addEventListener('click', function (event) {
+    if (event.target.closest('[data-exit-practice]')) exitPractice();
+  });
+
   // Sound toggle.
   soundBtn.addEventListener('click', function () {
-    state.muted = !state.muted;
+    const muted = !state.muted;
+    state.muted = muted;
+    if (practiceMode && savedDailyState) savedDailyState.muted = muted;
     saveState();
     renderSoundButton();
-    if (!state.muted) {
+    if (!muted) {
       getAudio();
       playSfx('good');
     }
@@ -1369,6 +1692,7 @@
       event.preventDefault();
       if (activeModal.name === 'puzzle') closePuzzleModal(false);
       else if (activeModal.name === 'help') closeHelp();
+      else if (activeModal.name === 'calendar') closeCalendar();
       else if (activeModal.name === 'celebrate') dismissCelebration();
       return;
     }
@@ -1419,6 +1743,10 @@
 
     const stats = state.stats;
     const muted = state.muted;
+    const history = sanitizeHistory(state.history);
+    if (state.date) {
+      history[state.date] = Math.min(WALL_COUNT, Math.max(Number(history[state.date]) || 0, countBrokenWalls(state.walls)));
+    }
     const oldWeekly = state.weekly;
     const weekStart = currentWeekStart();
     const sameWeek = !!(oldWeekly && oldWeekly.weekStart === weekStart);
@@ -1430,6 +1758,7 @@
     state.stats = stats;
     state.muted = muted;
     state.weekly = weekly;
+    state.history = history;
     puzzleCache.clear();
 
     saveState();
@@ -1445,7 +1774,15 @@
 
   function tick() {
     const key = todayKey();
-    if (key !== state.date) {
+    const baseDate = practiceMode && savedDailyState ? savedDailyState.date : state.date;
+    if (key !== baseDate) {
+      if (practiceMode) {
+        closeAllModals();
+        state = savedDailyState;
+        savedDailyState = null;
+        practiceMode = false;
+        puzzleCache.clear();
+      }
       startNewDay(key);
       return;
     }
@@ -1461,6 +1798,8 @@
      ------------------------------------------------------------------------ */
 
   function init() {
+    calendarBtn.innerHTML = PW.icon('calendar');
+    calClose.innerHTML = PW.icon('close');
     helpBtn.innerHTML = PW.icon('help');
     pzClose.innerHTML = PW.icon('close');
     helpClose.innerHTML = PW.icon('close');

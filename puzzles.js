@@ -27,6 +27,7 @@
     help: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.2a2.5 2.5 0 1 1 3.6 2.3c-.8.4-1.2 1-1.2 1.8"/><circle cx="12" cy="16.9" r="0.9" fill="currentColor" stroke="none"/>',
     wall: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9.3h18M3 14.6h18M9 4v5.3M15 4v5.3M6 9.3v5.3M12 9.3v5.3M18 9.3v5.3M9 14.6V20M15 14.6V20"/>',
     chest: '<rect x="3.5" y="10" width="17" height="10" rx="2"/><path d="M4 10a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3M3.5 13h17"/><rect x="10.3" y="11.2" width="3.4" height="3.4" rx="0.8"/>',
+    calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M7.5 13.5h2M11 13.5h2M14.5 13.5h2M7.5 17h2M11 17h2"/>',
     reset: '<path d="M3.5 12a8.5 8.5 0 1 0 2.8-6.3"/><path d="M3.5 4.2v5h5"/>',
     check: '<path d="M4.5 12.6l4.8 4.8L19.5 7"/>',
     arrowRight: '<path d="M4.5 12h15M13.5 6l6 6-6 6"/>',

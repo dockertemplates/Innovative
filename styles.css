@@ -177,7 +177,7 @@ button:focus-visible,
   min-height: 100dvh;
   margin: 0 auto;
   padding:
-    max(14px, env(safe-area-inset-top))
+    max(10px, env(safe-area-inset-top))
     clamp(14px, 4vw, 22px)
     max(16px, env(safe-area-inset-bottom));
 }
@@ -186,12 +186,13 @@ button:focus-visible,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 2px 2px 0;
+  gap: 10px;
+  padding: 0 2px;
 }
 
 .brand {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   gap: 11px;
   min-width: 0;
@@ -215,26 +216,34 @@ button:focus-visible,
 }
 
 .brand-copy {
+  flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
 }
 
 .brand-kicker {
+  max-width: 100%;
   margin-bottom: 2px;
-  font-size: 9.5px;
+  overflow: hidden;
+  font-size: 8.5px;
   font-weight: 800;
-  letter-spacing: 0.15em;
+  letter-spacing: 0.085em;
   text-transform: uppercase;
-  color: var(--gold);
   white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--gold);
 }
 
 .brand-copy h1 {
+  max-width: 100%;
+  overflow: hidden;
   font-family: var(--display);
   font-weight: 900;
   font-size: clamp(1.3rem, 5.6vw, 1.62rem);
   line-height: 1;
   letter-spacing: 0.005em;
   white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .brand-copy h1 span {
@@ -1253,6 +1262,7 @@ button:focus-visible,
 
 .puzzle-sheet,
 .help-sheet,
+.calendar-sheet,
 .celebrate-sheet {
   position: relative;
   z-index: 1;
@@ -1279,6 +1289,7 @@ button:focus-visible,
 
   .puzzle-sheet,
   .help-sheet,
+  .calendar-sheet,
   .celebrate-sheet {
     max-height: min(88dvh, 820px);
     border-radius: 26px;
@@ -1692,6 +1703,229 @@ button:focus-visible,
 .help-foot {
   flex: 0 0 auto;
   padding: 11px 20px 16px;
+}
+
+/* ---------- Calendar modal ---------- */
+
+.calendar-sheet {
+  max-width: 460px;
+}
+
+.cal-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 14px 6px 20px;
+}
+
+.cal-head h2 {
+  margin-top: 2px;
+  font-family: var(--display);
+  font-size: clamp(1.45rem, 5.8vw, 1.8rem);
+  font-weight: 900;
+  line-height: 1.08;
+}
+
+.cal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 8px 16px 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.cal-range {
+  margin-bottom: 4px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.cal-intro {
+  margin-bottom: 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-soft);
+}
+
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.cal-weekday {
+  padding-bottom: 2px;
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-align: center;
+  color: var(--muted);
+}
+
+.cal-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 64px;
+  padding: 5px 2px 4px;
+  color: var(--text);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #33241b, #251912);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: transform 0.14s var(--ease-pop), background 0.15s, box-shadow 0.15s;
+}
+
+button.cal-day {
+  cursor: pointer;
+}
+
+button.cal-day:hover {
+  transform: translateY(-2px);
+  background: linear-gradient(180deg, #402d21, #2c1d16);
+  box-shadow: inset 0 0 0 1px rgba(245, 193, 92, 0.45), 0 8px 16px rgba(0, 0, 0, 0.25);
+}
+
+button.cal-day:active {
+  transform: translateY(1px) scale(0.96);
+}
+
+.cal-day.is-empty {
+  background: transparent;
+  box-shadow: none;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.cal-day.is-today {
+  background: linear-gradient(180deg, rgba(245, 193, 92, 0.18), rgba(245, 193, 92, 0.05));
+  box-shadow: inset 0 0 0 1.5px rgba(245, 193, 92, 0.6);
+}
+
+.cal-day.is-practicing {
+  box-shadow: inset 0 0 0 2px var(--mint), 0 0 14px rgba(88, 220, 194, 0.2);
+}
+
+.cal-tag {
+  font-size: 8px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.cal-day.is-today .cal-tag {
+  color: var(--gold-bright);
+}
+
+.cal-num {
+  font-family: var(--display);
+  font-size: clamp(1rem, 4.2vw, 1.2rem);
+  font-weight: 900;
+  line-height: 1;
+  color: var(--text);
+}
+
+.cal-day.is-today .cal-num {
+  color: var(--gold-bright);
+}
+
+.cal-marks {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 10px;
+  margin-top: 2px;
+}
+
+.cal-marks i {
+  display: block;
+  width: 4px;
+  height: 8px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.10);
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.35);
+}
+
+.cal-marks i.on {
+  background: var(--gold-bright);
+  box-shadow: 0 0 6px rgba(245, 193, 92, 0.35);
+}
+
+.cal-marks.full i.on {
+  background: var(--mint);
+  box-shadow: 0 0 6px rgba(88, 220, 194, 0.35);
+}
+
+.cal-legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.cal-legend-marks {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 3px;
+}
+
+.cal-legend-marks i {
+  display: block;
+  width: 4px;
+  height: 8px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.10);
+}
+
+.cal-legend-marks i.on {
+  background: var(--gold-bright);
+}
+
+.cal-foot {
+  flex: 0 0 auto;
+  padding: 11px 20px 16px;
+}
+
+/* ---------- Practice mode ---------- */
+
+.daily-bar.practice-bar {
+  box-shadow: inset 0 0 0 1px rgba(88, 220, 194, 0.30), 0 8px 22px rgba(0, 0, 0, 0.18);
+}
+
+.daily-bar.practice-bar .eyebrow {
+  color: var(--mint);
+}
+
+.daily-bar.practice-bar .daily-title {
+  overflow: visible;
+  white-space: normal;
+  text-overflow: clip;
+}
+
+.practice-exit {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: 11.5px;
+  border-radius: 12px;
+}
+
+.practice-complete-btn {
+  margin-top: 18px;
 }
 
 /* ---------- Celebration modal ---------- */
@@ -2976,19 +3210,37 @@ button:focus-visible,
    ========================================================================== */
 
 @media (max-width: 370px) {
+  .topbar {
+    gap: 8px;
+  }
+
+  .brand {
+    gap: 8px;
+  }
+
   .brand-kicker {
-    font-size: 8.5px;
-    letter-spacing: 0.11em;
+    font-size: 7.5px;
+    letter-spacing: 0.055em;
   }
 
   .brand-mark {
-    width: 40px;
-    height: 40px;
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+  }
+
+  .brand-copy h1 {
+    font-size: 1.1rem;
+  }
+
+  .top-actions {
+    gap: 5px;
   }
 
   .icon-btn {
-    width: 40px;
-    height: 40px;
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
   }
 
   .daily-bar {
@@ -3127,6 +3379,7 @@ button:focus-visible,
   .modal-backdrop,
   .puzzle-sheet,
   .help-sheet,
+  .calendar-sheet,
   .celebrate-sheet,
   .complete-card {
     animation: none !important;

@@ -33,11 +33,12 @@
           </svg>
         </div>
         <div class="brand-copy">
-          <p class="brand-kicker">Daily brick-breaking puzzles</p>
+          <p class="brand-kicker">Daily brick puzzles</p>
           <h1>Puzzle <span>Walls</span></h1>
         </div>
       </div>
       <div class="top-actions">
+        <button class="icon-btn" id="calendarBtn" type="button" aria-label="Calendar: replay past days" aria-haspopup="dialog"></button>
         <button class="icon-btn" id="soundBtn" type="button" aria-label="Mute sound" aria-pressed="false"></button>
         <button class="icon-btn" id="helpBtn" type="button" aria-label="How to play"></button>
       </div>
@@ -121,6 +122,32 @@
       </div>
       <footer class="help-foot">
         <button class="btn btn-primary btn-wide" id="helpDone" type="button">Let's smash some bricks</button>
+      </footer>
+    </section>
+  </div>
+
+  <!-- Calendar: replay past days as practice -->
+  <div class="modal" id="calendarModal" hidden>
+    <div class="modal-backdrop" data-close="calendar"></div>
+    <section class="calendar-sheet" role="dialog" aria-modal="true" aria-labelledby="calTitle" tabindex="-1">
+      <header class="cal-head">
+        <div>
+          <p class="eyebrow">Practice mode</p>
+          <h2 id="calTitle">Past 14 days</h2>
+        </div>
+        <button class="icon-btn" id="calClose" type="button" aria-label="Close calendar"></button>
+      </header>
+      <div class="cal-body">
+        <p class="cal-range" id="calRange"></p>
+        <p class="cal-intro">Tap a past day to replay its three walls as practice. Practice uses that day's puzzles and leaves today's progress, streak and totals untouched.</p>
+        <div class="cal-grid" id="calGrid" role="group" aria-label="Last fourteen days"></div>
+        <div class="cal-legend" aria-hidden="true">
+          <span class="cal-legend-marks"><i class="on"></i><i class="on"></i><i></i></span>
+          <span>walls broken that day · tap a past day to replay</span>
+        </div>
+      </div>
+      <footer class="cal-foot">
+        <button class="btn btn-primary btn-wide" id="calDone" type="button">Close</button>
       </footer>
     </section>
   </div>

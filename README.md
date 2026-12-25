@@ -12,6 +12,7 @@ Open `index.html` in a browser, or press **Run** in FreeMilk. There is no build 
 - Stuck? Every wall includes one free hint. Use the **Hint** button inside any puzzle on that wall; hints refresh with the walls at midnight.
 - Three walls per day, 21 puzzles maximum. Progress, hints used, streak and sound preference are saved on the device.
 - **Weekly bonus:** The app tracks how many daily walls you break during the Monday–Sunday week. On Sunday — the seventh day — a bonus wall unlocks with seven harder versions of the same puzzle types. It has its own save slot and does not count toward the daily 21.
+- **Calendar practice:** The calendar button in the header shows the last fourteen days with three completion marks per day (one per wall broken). Tap any past day to replay its three walls as practice; practice uses that day's seeds and never changes today's progress, streak or all-time totals.
 
 ## The seven hidden puzzles
 
@@ -49,6 +50,7 @@ The bonus wall saves its own seven bricks, has its own free hint, and resets wit
 - **Guaranteed solvable:** Every generator builds from a solved state or verifies uniqueness/solvability before presenting the puzzle.
 - **One hint per wall:** Hint use is stored per wall in the daily save. Each puzzle's hint gives one useful next step (such as filling a correct Sudoku digit, opening a safe mine tile, crossing an absent code digit off the keypad, marking a needed switch, tile, domino or pipe, or highlighting the next slide) and the wall's hint allowance resets at midnight.
 - **Weekly tracking:** Daily wall completions increment the week's count. The week starts on Monday, the seventh day is Sunday, and the weekly record resets on Monday. Bonus progress and the bonus wall's free hint are stored in the same weekly record.
+- **Daily history & practice:** A per-date history records how many daily walls were broken each day, feeding the calendar's completion marks. Practice runs in a temporary copy of the game using the chosen past date's seeds; time spent there is not written to the daily save, so today's progress, streak and totals stay as they were.
 - **Saving:** Progress is kept in `localStorage` under `puzzle-walls-v1`; streaks and all-time brick counts carry across days.
 - **No network:** Icons, sounds (Web Audio) and visuals are made in the browser. Nothing is fetched.
 
